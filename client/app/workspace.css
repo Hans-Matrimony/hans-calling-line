@@ -367,6 +367,7 @@
 .crm-workspace .side, .crm-workspace .side nav { min-width: 0; }
 .crm-workspace .crm-icon-button { min-width: 42px; min-height: 42px; padding: 10px; }
 .crm-workspace .crm-icon-button svg { width: 18px; height: 18px; }
+.crm-workspace .topbar.crm-phone-header { min-height: 44px; padding-block: 0; }
 #hans-call-surface { width: 100%; min-width: 0; scroll-margin-top: 12px; }
 #hans-call-surface:empty { display: none; }
 .pd-sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0,0,0,0); white-space: nowrap; border: 0; }
