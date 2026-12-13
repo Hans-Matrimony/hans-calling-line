@@ -11,6 +11,9 @@ export async function testEazybeSessions(store, base, request, cookie, adminCook
     method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded',Origin:'null','Sec-Fetch-Site':'none'},body:new URLSearchParams({ticket}),redirect:'manual',
   });
   const body={workspaceId:101,verifiedMobile:'+91 98765 43210'};
+  assert.equal((await fetch(base+'/api/integrations/eazybe/whatsapp')).status,401);
+  const readiness=await fetch(base+'/api/integrations/eazybe/whatsapp',{headers:{Authorization:'Bearer '+key}});
+  assert.equal(readiness.status,200);assert.equal((await readiness.json()).schemaReady,true);
   assert.equal((await issue(body,'wrong')).status,401);
   assert.equal((await issue(body,process.env.CRM_QUEUE_TOKEN)).status,401,'existing CRM token cannot mint app sessions');
   assert.equal((await issue({...body,workspaceId:'101'})).status,422);

@@ -94,6 +94,12 @@ export function createCrmApp(store, { provider = plivoRequest, verifyWebhook = v
     if (!same(req.get('Authorization'),'Bearer '+key)) throw fail(401,'Invalid app bridge credential.');
     res.json(await eazybe.issue(req.body || {}));
   });
+  app.get('/api/integrations/eazybe/whatsapp',async (req,res)=>{
+    res.set('Cache-Control','no-store');
+    const key=process.env.EAZYBE_BRIDGE_TOKEN;
+    if(!key || key.length<32 || !same(req.get('Authorization'),'Bearer '+key))throw fail(401,'Invalid app bridge credential.');
+    res.json(await followups.whatsappReadiness());
+  });
   // POST keeps the one-time ticket out of URLs, access logs and navigation history.
   app.post('/integrations/eazybe/session',async (req,res)=>{
     res.set('Cache-Control','no-store');res.set('Referrer-Policy','no-referrer');

@@ -1,8 +1,11 @@
 import { createHash } from 'node:crypto';
 import { fail, normalizePhone, one } from './store.js';
 import { whatsappConfigured, sendWhatsAppTemplate } from './whatsapp.js';
+import { createWhatsAppBotBridge } from './whatsappBot.js';
 
-export function createFollowupService(store,{send=sendWhatsAppTemplate,configured=whatsappConfigured}={}) {
+export function createFollowupService(store,{send,configured=whatsappConfigured,crmBot}={}) {
+  const bot=crmBot || (process.env.WHATSAPP_EVENT_SOURCE==='crm_bot'?createWhatsAppBotBridge(store):null);
+  send ||= bot?.send || sendWhatsAppTemplate;
   const q=store.query;
   const lock=phone=>'followup:'+createHash('sha256').update(phone).digest('hex').slice(0,32);
   async function consent(phone,optedIn,source,actor) {
@@ -22,6 +25,7 @@ export function createFollowupService(store,{send=sendWhatsAppTemplate,configure
     });
   }
   async function sweep() {
+    if(bot && configured())await bot.sync();
     // A grace period lets terminal and agent-answer callbacks arrive in either order.
     await q(`INSERT IGNORE INTO hans_calling_callbacks(call_uuid,crm_user_id,phone)
       SELECT call_uuid,crm_user_id,from_number FROM hans_calling_inbound_calls
@@ -43,8 +47,9 @@ export function createFollowupService(store,{send=sendWhatsAppTemplate,configure
       else if(row.hangup_cause==='provider_outcome_unknown') reason='needs_review';
       else if(Date.now()-Date.parse(row.call_ended.replace(' ','T')+'Z')>86400000) reason='expired';
       else if(!configured()) reason='not_configured';
+      else if(bot)reason=await bot.preflight(row,query);
       else if(!Number((await one(query,'SELECT opted_in FROM hans_calling_whatsapp_consent WHERE phone=?',[row.phone]))?.opted_in)) reason='awaiting_consent';
-      else if(await one(query,`SELECT call_uuid FROM hans_calling_callbacks WHERE phone=? AND call_uuid<>?
+      if(!reason && await one(query,`SELECT call_uuid FROM hans_calling_callbacks WHERE phone=? AND call_uuid<>?
         AND whatsapp_status IN ('sending','unknown','sent','delivered','read')
         AND COALESCE(attempted_at,created_at)>DATE_SUB(UTC_TIMESTAMP(3),INTERVAL 24 HOUR) LIMIT 1`,[row.phone,row.call_uuid])) reason='cooldown';
       if(reason) {
@@ -53,7 +58,7 @@ export function createFollowupService(store,{send=sendWhatsAppTemplate,configure
       }
       await query(`UPDATE hans_calling_callbacks SET whatsapp_status='sending',attempted_at=UTC_TIMESTAMP(3),error_code=NULL WHERE call_uuid=?`,[row.call_uuid]);
       try {
-        const messageId=await send(row.phone);
+        const messageId=await send(row.phone,row,query);
         await query(`UPDATE hans_calling_callbacks SET whatsapp_status='sent',message_id=? WHERE call_uuid=?`,[messageId,row.call_uuid]);
       } catch(error) {
         await query('UPDATE hans_calling_callbacks SET whatsapp_status=?,error_code=? WHERE call_uuid=?',
@@ -85,5 +90,5 @@ export function createFollowupService(store,{send=sendWhatsAppTemplate,configure
       }
     }
   }
-  return {sweep,consent,delivery};
+  return {sweep,consent,delivery,whatsappReadiness:()=> (bot||createWhatsAppBotBridge(store)).readiness()};
 }

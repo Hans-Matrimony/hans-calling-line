@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { sendWhatsAppTemplate } from '../src/crm/whatsapp.js';
+import { sendWhatsAppTemplate, sendWhatsAppPayload, whatsappConfigured } from '../src/crm/whatsapp.js';
 
 test('official template payload; definite rejection versus uncertain acceptance',async()=>{
   const savedFetch=globalThis.fetch;
@@ -28,4 +28,19 @@ test('official template payload; definite rejection versus uncertain acceptance'
     globalThis.fetch=savedFetch;
     for(const key of keys)if(saved[key]===undefined)delete process.env[key];else process.env[key]=saved[key];
   }
+});
+
+test('existing CRM inbox can send an in-window text acknowledgement without a template',async()=>{
+  const savedFetch=globalThis.fetch;
+  const keys=['IVR_WHATSAPP_ENABLED','WHATSAPP_GRAPH_VERSION','WHATSAPP_PHONE_NUMBER_ID','WHATSAPP_ACCESS_TOKEN','WHATSAPP_TEMPLATE_NAME','WHATSAPP_EVENT_SOURCE'];
+  const saved=Object.fromEntries(keys.map(key=>[key,process.env[key]]));
+  Object.assign(process.env,{IVR_WHATSAPP_ENABLED:'true',WHATSAPP_GRAPH_VERSION:'v99.0',WHATSAPP_PHONE_NUMBER_ID:'123456',WHATSAPP_ACCESS_TOKEN:'test-only-token',WHATSAPP_EVENT_SOURCE:'crm_bot'});
+  delete process.env.WHATSAPP_TEMPLATE_NAME;
+  try {
+    assert.ok(whatsappConfigured());
+    const payload={messaging_product:'whatsapp',to:'919888880001',type:'text',text:{body:'We will call you back shortly.',preview_url:false},biz_opaque_callback_data:'test-request'};
+    globalThis.fetch=async(_url,options)=>{assert.deepEqual(JSON.parse(options.body),payload);return Response.json({messages:[{id:'wamid.text'}]});};
+    assert.equal(await sendWhatsAppPayload(payload),'wamid.text');
+    await assert.rejects(sendWhatsAppTemplate('+919888880001'),error=>error.definite&&error.code==='configuration');
+  } finally {globalThis.fetch=savedFetch;for(const key of keys)if(saved[key]===undefined)delete process.env[key];else process.env[key]=saved[key];}
 });

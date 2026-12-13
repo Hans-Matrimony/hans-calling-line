@@ -152,6 +152,7 @@ try {
   const directId=await (await import('./crm-direct-sheet-test.mjs')).testDirectSheetCalling(store,service,providerCalls,request,cookie);
   const directReport=JSON.parse((await request('/api/crm-reports',{cookie:adminCookie})).data);
   assert.equal(directReport.calls.find(call=>call.id===directId).queue,'direct');
+  await (await import('./crm-whatsapp-bot-test.mjs')).testCrmWhatsAppBot(store);
   await (await import('./crm-inbound-test.mjs')).testInboundRouting(store);
   await (await import('./ivr-followups-test.mjs')).testIvrFollowups(store,service,request,cookie,adminCookie);
   await (await import('./crm-followup-concurrency-test.mjs')).testCrmDuringFollowup(store,service,providerCalls,request);
