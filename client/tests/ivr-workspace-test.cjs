@@ -42,6 +42,7 @@ const server=app.listen(0,'127.0.0.1');
       try {await page.getByRole('button',{name:'Incoming & callbacks',exact:true}).click({timeout:20000});}
       catch(error) {console.error('Rendered page:',await page.locator('body').innerText());console.error('Page errors:',errors);throw error;}
       await page.getByRole('cell',{name:/\+919888880001$/}).waitFor();
+      assert.equal(await page.getByRole('navigation',{name:'Calling workspace'}).getByRole('button',{name:'Requested leads',exact:true}).count(),0,'Requested leads navigation stays temporarily hidden');
       assert.equal(await page.getByRole('cell',{name:/Missed$/}).count(),1);
       if(!admin) {
         await page.waitForFunction(()=>Boolean(window.HansCalling));

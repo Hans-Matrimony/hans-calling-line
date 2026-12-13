@@ -66,7 +66,10 @@ export default function CrmWorkspace({me,onLogout}:{me:Me;onLogout:()=>void}) {
   const money=(value:string|null)=>value===null?'Pending':'\u20b9'+(Number(value)*(report?.usdToInr || 80)).toFixed(2);
   const admin=me.role==='admin';
   const connected=Number(report?.totals.connected || 0),count=Number(report?.totals.calls || 0);
-  const nav=[...(!admin?[{id:'dialer' as View,icon:Keypad}]:[]),{id:'calls' as View,icon:Phone},{id:'inbound' as View,icon:Phone},...(!admin?[{id:'leads' as View,icon:List}]:[]),{id:'overview' as View,icon:Grid},{id:'sessions' as View,icon:Activity}];
+  const nav=[...(!admin?[{id:'dialer' as View,icon:Keypad}]:[]),{id:'calls' as View,icon:Phone},{id:'inbound' as View,icon:Phone},
+    // Requested leads is temporarily hidden. Uncomment this entry to restore the existing section.
+    // ...(!admin?[{id:'leads' as View,icon:List}]:[]),
+    {id:'overview' as View,icon:Grid},{id:'sessions' as View,icon:Activity}];
   const dial=()=>{
     if(callActive || !widgetReady)return;
     if(document.activeElement instanceof HTMLElement)document.activeElement.blur();
