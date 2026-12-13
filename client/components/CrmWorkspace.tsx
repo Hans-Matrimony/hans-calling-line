@@ -2,8 +2,9 @@
 import { useEffect, useState } from 'react';
 import { API, api } from '../lib/api';
 import type { Me } from '../lib/useDialer';
-import { Grid, Phone, List, Activity, LogOut, Refresh, Play, Keypad, X } from './icons';
+import { Grid, Phone, List, Activity, LogOut, Refresh, Play, Keypad } from './icons';
 import InboundCalls from './InboundCalls';
+import PhoneDialer from './PhoneDialer';
 
 type Call = { queue?:'requested'|'auto'|'manual'|'bucket'|'direct'|'callback';outcome?:string|null;disposition?:string|null;id:string;lead_name:string;phone:string;tse_name:string;status:string;created_at:string;answered_at:string|null;ended_at:string|null;bill_seconds:number|null;cost_usd:string|null;recording_id:string|null;hangup_cause:string|null };
 type Session = { id:string;tse_name:string;status:string;created_at:string;ended_at:string|null;cost_usd:string|null };
@@ -86,7 +87,7 @@ export default function CrmWorkspace({me,onLogout}:{me:Me;onLogout:()=>void}) {
       {!report?.sessions.length&&<tr><td colSpan={4}><div className="crm-empty"><Activity/><strong>{loading?'Loading audio sessions...':'No audio sessions yet'}</strong><span>Audio connects when a TSE starts a call.</span></div></td></tr>}
     </tbody></table></div><p className="crm-caption crm-cost-note">Audio charges are separate from customer call charges. Pending costs update after provider processing.</p>
   </section>;
-  return <div className="ad-shell crm-workspace" data-call-active={callActive}>
+  return <div className="ad-shell crm-workspace" data-call-active={callActive} data-phone-screen={!admin&&(view==='dialer'||callActive)}>
     <aside className="side"><div className="brand"><span className="brand-name">Hans</span><span className="brand-sub">{admin?'Admin':'Calling'}</span></div>
       <nav aria-label="Calling workspace">{nav.map(item=><button key={item.id} className={'nav'+(view===item.id?' on':'')} onClick={()=>{setView(item.id);setPage(0);}} aria-current={view===item.id?'page':undefined}><item.icon/>{titles[item.id]}</button>)}</nav>
       <div className="ad-foot"><span className="ad-pill blue">CRM workspace</span><p>Reporting days use India Standard Time.</p></div>
@@ -103,17 +104,7 @@ export default function CrmWorkspace({me,onLogout}:{me:Me;onLogout:()=>void}) {
         {recording&&<section className="panel crm-report-panel" aria-label="Call recording"><div className="panel-head"><h2 className="crm-panel-title">Call recording</h2><button className="btn btn-mini" onClick={()=>setRecording(null)}>Close player</button></div><audio key={recording} controls autoPlay preload="none" src={API+'/api/crm-recordings/'+recording} style={{width:'100%'}}>Your device does not support audio playback.</audio></section>}
         {error&&<div className="crm-error" role="alert"><strong>Could not refresh calling activity</strong><p>{error}</p><button className="btn btn-mini" onClick={()=>setRefresh(value=>value+1)}>Try again</button></div>}
         {!admin&&<div id="hans-call-surface" tabIndex={-1}/>}
-        {view==='dialer'&&!admin&&!callActive&&<section className="panel crm-dialer" aria-label="Dial a number">
-          <div className="crm-dialer-heading"><span className="crm-dialer-icon"><Phone/></span><div><h2>Make a call</h2><p>Enter a customer&apos;s mobile number to get started.</p></div></div>
-          <form onSubmit={event=>{event.preventDefault();dial();}}>
-            <label htmlFor="customer-mobile">Customer mobile</label>
-            <div className="crm-phone-field"><span className="crm-country">IN <small>+91</small></span><input id="customer-mobile" aria-label="Customer mobile" type="tel" inputMode="tel" autoComplete="off" enterKeyHint="go" value={manualPhone} onChange={event=>{const digits=event.target.value.replace(/\D/g,'');setManualPhone(/^91[6-9]\d{9}$/.test(digits)?digits.slice(2):digits);}} placeholder="Mobile number" required aria-describedby="dial-number-help"/><button type="button" className="crm-clear-number" aria-label="Clear number" disabled={!manualPhone} onClick={()=>setManualPhone('')}><X/></button></div>
-            <p id="dial-number-help" className="crm-caption">10-digit Indian mobile. You can also paste a number with +91.</p>
-            <button className="btn btn-blue crm-dial-button" disabled={!widgetReady || !/^(?:91)?[6-9]\d{9}$/.test(manualPhone.replace(/\D/g,''))}><Phone/>{widgetReady?'Call':'Loading dialer...'}</button>
-          </form>
-          <div className="crm-dialer-note"><span className="lamp green"/>Keep this screen open during your call.</div>
-        </section>}
-        {view==='dialer'&&!admin&&!callActive&&<div className="crm-dialer-shortcuts"><button className="btn" onClick={()=>setView('inbound')}><Phone/>Missed calls & callbacks</button><button className="btn" onClick={()=>setView('leads')}><List/>Browse requested leads <span className="crm-shortcut-count">{leads.length}</span></button></div>}
+        {view==='dialer'&&!admin&&!callActive&&<PhoneDialer value={manualPhone} onChange={setManualPhone} onDial={dial} ready={widgetReady}/>}
         {(view==='overview' || view==='calls')&&<div className="ad-kpis crm-kpis">
           <div className="ad-kpi hero"><span className="l">Connection rate</span><strong className="v">{report?(count?Math.round(connected/count*100):0)+'%':'\u2014'}</strong><span className="d">{connected.toLocaleString('en-IN')} connected of {count.toLocaleString('en-IN')} calls</span></div>
           <div className="ad-kpi"><span className="l">Total calls</span><strong className="v">{report?count.toLocaleString('en-IN'):'\u2014'}</strong><span className="d">Selected period</span></div>

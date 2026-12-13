@@ -32,6 +32,28 @@
     window.dispatchEvent(new CustomEvent('hans:calling-state',{detail:{phase:value,active}}));
   };
   const status=(message,state)=>{const label=panel.querySelector('[data-status]');if(label.textContent!==message)label.textContent=message;if(state)phase(state);};
+  let elapsedTick=null,answeredTime=null;
+  const utcTime=value=>Date.parse(String(value).replace(' ','T')+'Z');
+  function stopClock() {clearTimeout(elapsedTick);elapsedTick=null;answeredTime=null;}
+  function paintClock(until=Date.now()) {
+    if(!surface || answeredTime===null)return;
+    const seconds=Math.max(0,Math.floor((until-answeredTime)/1000));
+    const text=String(Math.floor(seconds/60)).padStart(2,'0')+':'+String(seconds%60).padStart(2,'0');
+    const label=panel.querySelector('[data-timer]');if(label.textContent!==text)label.textContent=text;
+  }
+  function runClock() {
+    clearTimeout(elapsedTick);elapsedTick=null;
+    if(!surface || answeredTime===null)return;
+    paintClock();
+    if(document.visibilityState!=='hidden')elapsedTick=setTimeout(runClock,1000-(Math.max(0,Date.now()-answeredTime)%1000));
+  }
+  function startClock(value) {
+    if(!surface)return;
+    const timestamp=utcTime(value);if(!Number.isFinite(timestamp)||answeredTime===timestamp)return;
+    answeredTime=timestamp;runClock();
+  }
+  const clockVisibility=()=>{if(document.visibilityState==='hidden'){clearTimeout(elapsedTick);elapsedTick=null;}else if(answeredTime!==null)runClock();};
+  if(surface)document.addEventListener('visibilitychange',clockVisibility);
   async function api(path,body,keepalive=false) {
     const response=await fetch(config.base+'/'+path,{method:body?'POST':'GET',credentials:'include',keepalive,
       headers:{Accept:'application/json',...(body?{'Content-Type':'application/json','X-CSRF-TOKEN':config.csrf || ''}:{})},
@@ -62,6 +84,7 @@
   }
 
   function disconnect() {
+    stopClock();
     audioGeneration++;audioUp=false;activeUUID=null;muted=false;
     if(client){client.removeAllListeners();try{client.hangup();}catch{}try{client.logout();}catch{}client=null;}
     panel.querySelector('[data-mute]').disabled=true;actionLabel('[data-mute]','Mute');panel.querySelector('[data-mute]').setAttribute('aria-pressed','false');
@@ -118,6 +141,7 @@
     throw new Error('Audio connection timed out.');
   }
   function finishUnanswered(message) {
+    stopClock();
     quiet();clearTimeout(poll);poll=null;
     settingUp=false;busy=false;status(message,'ready');announce('Call did not connect. Audio is ready for the next lead.');
     panel.querySelector('[data-stop]').disabled=false;
@@ -145,7 +169,7 @@
     unlockAudio();currentLead=lead;busy=true;settingUp=true;stopped=false;const current=++generation;
     if(surface && document.activeElement instanceof HTMLElement)document.activeElement.blur();
     panel.hidden=false;panel.querySelector('[data-close]').hidden=true;panel.querySelector('[data-stop]').hidden=false;actionLabel('[data-stop]','Cancel');
-    if(surface){surface.hidden=false;panel.querySelector('[data-timer]').textContent='00:00';phase('audio');requestAnimationFrame(()=>surface.scrollIntoView({block:'start',behavior:'auto'}));}
+    if(surface){stopClock();surface.hidden=false;panel.querySelector('[data-timer]').textContent='00:00';phase('audio');requestAnimationFrame(()=>surface.scrollIntoView({block:'start',behavior:'auto'}));}
     panel.querySelector('[data-name]').textContent=lead.name || 'Requested lead';panel.querySelector('[data-phone]').textContent=lead.phone || '';
     try {
       let reuseAudio=Boolean(client && audioUp && sessionId);
@@ -164,13 +188,14 @@
           check(current);const state=await api('state');check(current);
           if(state.call?.id===row.id){
             if(state.call.ended_at){
+              if(surface && state.call.answered_at){answeredTime=utcTime(state.call.answered_at);const endedTime=utcTime(state.call.ended_at);if(Number.isFinite(answeredTime)&&Number.isFinite(endedTime))paintClock(endedTime);}
               const cause=String(state.call.hangup_cause || '').toLowerCase();
               const result=surface?(state.call.answered_at?'Call ended.':cause.includes('busy')?'The line was busy. Try again later.':cause.includes('no answer') || cause.includes('no_answer')?'No answer. You can try again later.':'The call ended before it was answered.'):'Call ended: '+(state.call.hangup_cause || state.call.status);
               if(!state.call.answered_at && config.scope==='auto')finishUnanswered(result);
               else await stop(result);
               return;
             }
-            if(state.call.answered_at){quiet();const seconds=Math.max(0,Math.floor((Date.now()-Date.parse(state.call.answered_at.replace(' ','T')+'Z'))/1000));if(surface)panel.querySelector('[data-timer]').textContent=String(Math.floor(seconds/60)).padStart(2,'0')+':'+String(seconds%60).padStart(2,'0');status(surface?'You are connected.':'Connected - '+Math.floor(seconds/60)+':'+String(seconds%60).padStart(2,'0'),'connected');}
+            if(state.call.answered_at){quiet();startClock(state.call.answered_at);const seconds=Math.max(0,Math.floor((Date.now()-utcTime(state.call.answered_at))/1000));status(surface?'You are connected.':'Connected - '+Math.floor(seconds/60)+':'+String(seconds%60).padStart(2,'0'),'connected');}
             else status(state.call.status==='uncertain'?'Checking provider call status...':surface?'Waiting for an answer...':'Calling lead...',state.call.status==='ringing'?'ringing':'calling');
           }
           if(!audioUp || state.session?.ended_at){await stop('Audio disconnected.','error');return;}
@@ -178,7 +203,7 @@
         poll=setTimeout(monitor,1500);
       }
       settingUp=false;monitor();
-    }catch(error){settingUp=false;if(current===generation)await stop(error.name==='NotAllowedError'?'Microphone blocked. Allow it for CRM and try again.':error.message,error.code==='AUTO_LEAD_SKIPPED'?'skipped':'error');else if(!sessionId)busy=false;}
+    }catch(error){settingUp=false;if(current===generation)await stop(error.name==='NotAllowedError'?(surface?'Microphone blocked. Allow microphone access for IVR and try again.':'Microphone blocked. Allow it for CRM and try again.'):error.message,error.code==='AUTO_LEAD_SKIPPED'?'skipped':'error');else if(!sessionId)busy=false;}
   }
   panel.querySelector('[data-stop]').onclick=()=>stop('Call ended by you.',settingUp?'cancelled':'ended');
   panel.querySelector('[data-close]').onclick=()=>{if(!busy){panel.hidden=true;if(surface)surface.hidden=true;}};
@@ -219,6 +244,7 @@
   if(window.jQuery)window.jQuery(document).ajaxComplete((_event,_xhr,settings)=>{if(!String(settings.url).includes('/calling/'))refresh();});
   refresh();const refreshTimer=setInterval(refresh,15000);
   window.addEventListener('pagehide',()=>{
+    if(surface)document.removeEventListener('visibilitychange',clockVisibility);
     quiet();stopped=true;generation++;clearInterval(refreshTimer);clearTimeout(poll);observer.disconnect();disconnect();
     if(sessionId)api('stop',{sessionId,owner},true).catch(()=>{});
   });
