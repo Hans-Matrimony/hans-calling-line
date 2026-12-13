@@ -1,5 +1,11 @@
 # Eazybe Android IVR integration
 
+## Mobile dialer layout
+
+The executive workspace opens on Dialer, with a large number field and Call button. Requested leads, incoming callbacks and reports remain available through the compact navigation. Pasting an Indian number with +91 normalizes the entry without repeating the country prefix. The workspace supplies `surfaceId` to mount the calling controls inline: connecting audio, ringing, answered-call duration, mute, ending and failure states are shown with the actual customer number. It uses the existing calling API and audio-readiness gate. CRM integrations omit that presentation setting and retain their existing popup, endpoint payloads and call behavior.
+
+The Android host resizes for the number keyboard, temporarily hides non-calling header/navigation chrome, and restores host settings when leaving IVR. Short viewports use compact controls; the keyboard is dismissed when a call starts. Browser regression checks cover 320/360-pixel phones, a 260-pixel-high keyboard viewport, landscape/desktop call controls, callbacks, consent, admin assignment and recording playback. These mocked checks do not establish real two-way voice quality.
+
 The Eazybe Android app has an IVR navigation item that opens the existing Calling Line UI at `https://hans-calling-line.api.hansastro.com/`. It uses the same Plivo account, CRM TSE identity, MySQL calling tables, signed provider callbacks and recording playback. No shared server credential, CRM password, Plivo secret or WhatsApp token is embedded in Android. Native SIM call tracking and its MongoDB API remain independent.
 
 ## Separate Eazybe identity bridge; existing CRM path preserved

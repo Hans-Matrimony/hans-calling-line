@@ -9,11 +9,29 @@
   let sdkPromise=null, stopped=false, settingUp=false, currentLead=null;
   const notice=document.getElementById('hans-calling-notice');
   const panel=document.createElement('section');
+  const surface=config.surfaceId ? document.getElementById(config.surfaceId) : null;
   panel.setAttribute('role','dialog');panel.setAttribute('aria-label','Lead calling');panel.hidden=true;
   panel.style.cssText='position:fixed;right:20px;bottom:20px;z-index:1060;background:white;color:#172033;border:1px solid #cbd5e1;border-radius:14px;box-shadow:0 10px 35px #0003;padding:22px;width:340px;max-width:calc(100vw - 40px);font:14px/1.5 system-ui';
   panel.innerHTML='<strong>Hans Calling</strong><div data-name style="margin-top:12px;font-size:18px"></div><div data-phone></div><p data-status role="status" aria-live="polite"></p><button type="button" data-mute disabled>Mute</button> <button type="button" data-stop>Cancel</button> <button type="button" data-close hidden>Close</button>';
-  document.body.appendChild(panel);
-  const status=message=>{panel.querySelector('[data-status]').textContent=message;};
+  if(surface) {
+    panel.removeAttribute('style');panel.className='hc-panel';panel.setAttribute('role','region');panel.setAttribute('aria-label','Current call');
+    const icon=path=>'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">'+path+'</svg>';
+    const phone=icon('<path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.8 19.8 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6A19.8 19.8 0 0 1 2.12 4.18 2 2 0 0 1 4.1 2h3a2 2 0 0 1 2 1.72c.13.96.36 1.9.7 2.81a2 2 0 0 1-.45 2.11L8.1 9.9a16 16 0 0 0 6 6l1.26-1.26a2 2 0 0 1 2.11-.45c.9.34 1.85.57 2.81.7A2 2 0 0 1 22 16.92z"/>');
+    const mic=icon('<rect x="9" y="2" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/>');
+    panel.innerHTML='<div class="hc-heading"><span>OUTGOING CALL</span><span class="hc-phase" data-phase-label role="status" aria-live="polite">Connecting audio</span></div><div class="hc-person"><span class="hc-avatar">'+phone+'</span><div><h2 data-name></h2><p data-phone></p></div></div><div class="hc-progress"><strong data-timer aria-label="Call duration">00:00</strong><p data-status role="status" aria-live="polite"></p></div><div class="hc-actions"><button type="button" data-mute disabled aria-pressed="false">'+mic+'<span data-label>Mute</span></button><button type="button" data-stop>'+phone+'<span data-label>Cancel</span></button><button type="button" data-close hidden>Close</button></div>';
+    surface.appendChild(panel);
+    surface.hidden=true;
+  } else document.body.appendChild(panel);
+  const actionLabel=(selector,label)=>{const button=panel.querySelector(selector);const text=button.querySelector('[data-label]');if(text)text.textContent=label;else button.textContent=label;};
+  let currentPhase=null;
+  const phase=(value,active=!['ended','error','ready'].includes(value))=>{
+    if(!surface || (currentPhase===value && panel.dataset.active===String(active)))return;
+    currentPhase=value;panel.dataset.phase=value;panel.dataset.active=String(active);
+    const names={audio:'Connecting audio',calling:'Calling',ringing:'Ringing',connected:'Connected',ending:'Ending call',ended:'Call ended',error:'Call unsuccessful',ready:'Audio ready'};
+    panel.querySelector('[data-phase-label]').textContent=names[value] || value;
+    window.dispatchEvent(new CustomEvent('hans:calling-state',{detail:{phase:value,active}}));
+  };
+  const status=(message,state)=>{const label=panel.querySelector('[data-status]');if(label.textContent!==message)label.textContent=message;if(state)phase(state);};
   async function api(path,body,keepalive=false) {
     const response=await fetch(config.base+'/'+path,{method:body?'POST':'GET',credentials:'include',keepalive,
       headers:{Accept:'application/json',...(body?{'Content-Type':'application/json','X-CSRF-TOKEN':config.csrf || ''}:{})},
@@ -46,7 +64,7 @@
   function disconnect() {
     audioGeneration++;audioUp=false;activeUUID=null;muted=false;
     if(client){client.removeAllListeners();try{client.hangup();}catch{}try{client.logout();}catch{}client=null;}
-    panel.querySelector('[data-mute]').disabled=true;panel.querySelector('[data-mute]').textContent='Mute';
+    panel.querySelector('[data-mute]').disabled=true;actionLabel('[data-mute]','Mute');panel.querySelector('[data-mute]').setAttribute('aria-pressed','false');
   }
   function check(current) {if(current!==generation)throw new Error('Call cancelled.');}
   async function sdk() {
@@ -57,7 +75,7 @@
     await sdkPromise;
   }
   async function connect(current) {
-    status('Allow microphone access to connect audio...');announce('Connecting audio');
+    status(surface?'Allow microphone access to start your call.':'Allow microphone access to connect audio...','audio');announce('Connecting audio');
     if(!navigator.mediaDevices?.getUserMedia)throw new Error('Audio needs HTTPS and a microphone.');
     const probe=navigator.mediaDevices.getUserMedia({audio:true}).then(stream=>{stream.getTracks().forEach(track=>track.stop());});
     let timeout;
@@ -85,7 +103,7 @@
     if(!client.loginWithAccessToken(credentials.token))throw new Error('Audio login was rejected.');
     const loginDeadline=Date.now()+20000;
     while(!logged){check(current);if(failed)throw failed;if(Date.now()>loginDeadline)throw new Error('Audio login timed out.');await sleep(150);}
-    check(current);status('Connecting audio...');
+    check(current);status('Connecting audio...','audio');
     const audio=await api('audio',{owner});
     if(current!==generation){await api('stop',{sessionId:audio.id,owner});check(current);}
     sessionId=audio.id;
@@ -101,30 +119,33 @@
   }
   function finishUnanswered(message) {
     quiet();clearTimeout(poll);poll=null;
-    settingUp=false;busy=false;status(message);announce('Call did not connect. Audio is ready for the next lead.');
+    settingUp=false;busy=false;status(message,'ready');announce('Call did not connect. Audio is ready for the next lead.');
     panel.querySelector('[data-stop]').disabled=false;
-    panel.querySelector('[data-stop]').textContent='Disconnect audio';
+    actionLabel('[data-stop]','Disconnect audio');
     panel.querySelector('[data-close]').hidden=false;
     window.dispatchEvent(new CustomEvent('hans:calling-ended',{detail:{lead:currentLead,reason:'ended'}}));
     currentLead=null;
   }
   async function stop(message='Call ended.',reason='ended') {
     quiet();
+    phase('ending');
     generation++;clearTimeout(poll);disconnect();
     panel.querySelector('[data-stop]').disabled=true;
     try {
       // Also recover an audio request whose HTTP response was lost.
       if(!sessionId){const state=await api('state');if(state.session?.owner_token===owner && !state.session.ended_at)sessionId=state.session.id;}
       if(sessionId)await api('stop',{sessionId,owner});
-      sessionId=null;busy=settingUp;status(message);announce('Call ended');
+      sessionId=null;busy=settingUp;status(message,reason==='error' || reason==='skipped'?'error':'ended');announce('Call ended');
       window.dispatchEvent(new CustomEvent('hans:calling-ended',{detail:{lead:currentLead,reason}}));panel.querySelector('[data-close]').hidden=false;
-    }catch(error){status(error.message+' Use End call again to retry.');}
-    finally{panel.querySelector('[data-stop]').disabled=false;panel.querySelector('[data-stop]').textContent='End call';}
+    }catch(error){status(error.message+' Use End call again to retry.');phase('error',true);}
+    finally{panel.querySelector('[data-stop]').disabled=false;actionLabel('[data-stop]','End call');if(surface && !busy && !sessionId)panel.querySelector('[data-stop]').hidden=true;}
   }
   async function call(lead) {
     if(busy){panel.hidden=false;status('A call or audio setup is already in progress.');return;}
     unlockAudio();currentLead=lead;busy=true;settingUp=true;stopped=false;const current=++generation;
-    panel.hidden=false;panel.querySelector('[data-close]').hidden=true;panel.querySelector('[data-stop]').textContent='Cancel';
+    if(surface && document.activeElement instanceof HTMLElement)document.activeElement.blur();
+    panel.hidden=false;panel.querySelector('[data-close]').hidden=true;panel.querySelector('[data-stop]').hidden=false;actionLabel('[data-stop]','Cancel');
+    if(surface){surface.hidden=false;panel.querySelector('[data-timer]').textContent='00:00';phase('audio');requestAnimationFrame(()=>surface.scrollIntoView({block:'start',behavior:'auto'}));}
     panel.querySelector('[data-name]').textContent=lead.name || 'Requested lead';panel.querySelector('[data-phone]').textContent=lead.phone || '';
     try {
       let reuseAudio=Boolean(client && audioUp && sessionId);
@@ -135,21 +156,22 @@
       }
       if(!reuseAudio)await connect(current);
       check(current);
-      status('Audio connected. Calling lead...');announce('Audio connected. Connecting call',true);
+      status(surface?'Connecting your call...':'Audio connected. Calling lead...','calling');announce('Audio connected. Connecting call',true);
       const row=await api('call',{owner,sessionId,...(lead.callbackId ? {callbackId:lead.callbackId,key:crypto.randomUUID()} : lead.manualPhone ? {manualPhone:lead.manualPhone,key:lead.manualDialKey || crypto.randomUUID()} : lead.autoLeadId ? {autoLeadId:lead.autoLeadId,key:lead.autoLeadId} : {requestId:lead.requestId,key:crypto.randomUUID()})});check(current);
-      panel.querySelector('[data-stop]').textContent='End call';
+      actionLabel('[data-stop]','End call');
       async function monitor(){
         try {
           check(current);const state=await api('state');check(current);
           if(state.call?.id===row.id){
             if(state.call.ended_at){
-              const result='Call ended: '+(state.call.hangup_cause || state.call.status);
+              const cause=String(state.call.hangup_cause || '').toLowerCase();
+              const result=surface?(state.call.answered_at?'Call ended.':cause.includes('busy')?'The line was busy. Try again later.':cause.includes('no answer') || cause.includes('no_answer')?'No answer. You can try again later.':'The call ended before it was answered.'):'Call ended: '+(state.call.hangup_cause || state.call.status);
               if(!state.call.answered_at && config.scope==='auto')finishUnanswered(result);
               else await stop(result);
               return;
             }
-            if(state.call.answered_at){quiet();const seconds=Math.max(0,Math.floor((Date.now()-Date.parse(state.call.answered_at.replace(' ','T')+'Z'))/1000));status('Connected - '+Math.floor(seconds/60)+':'+String(seconds%60).padStart(2,'0'));}
-            else status(state.call.status==='uncertain'?'Checking provider call status...':'Calling lead...');
+            if(state.call.answered_at){quiet();const seconds=Math.max(0,Math.floor((Date.now()-Date.parse(state.call.answered_at.replace(' ','T')+'Z'))/1000));if(surface)panel.querySelector('[data-timer]').textContent=String(Math.floor(seconds/60)).padStart(2,'0')+':'+String(seconds%60).padStart(2,'0');status(surface?'You are connected.':'Connected - '+Math.floor(seconds/60)+':'+String(seconds%60).padStart(2,'0'),'connected');}
+            else status(state.call.status==='uncertain'?'Checking provider call status...':surface?'Waiting for an answer...':'Calling lead...',state.call.status==='ringing'?'ringing':'calling');
           }
           if(!audioUp || state.session?.ended_at){await stop('Audio disconnected.','error');return;}
         }catch(error){if(current!==generation)return;status(error.message+' Checking status...');}
@@ -159,8 +181,8 @@
     }catch(error){settingUp=false;if(current===generation)await stop(error.name==='NotAllowedError'?'Microphone blocked. Allow it for CRM and try again.':error.message,error.code==='AUTO_LEAD_SKIPPED'?'skipped':'error');else if(!sessionId)busy=false;}
   }
   panel.querySelector('[data-stop]').onclick=()=>stop('Call ended by you.',settingUp?'cancelled':'ended');
-  panel.querySelector('[data-close]').onclick=()=>{if(!busy)panel.hidden=true;};
-  panel.querySelector('[data-mute]').onclick=()=>{if(!client || !audioUp)return;muted=!muted;if(muted)client.mute();else client.unmute();panel.querySelector('[data-mute]').textContent=muted?'Unmute':'Mute';};
+  panel.querySelector('[data-close]').onclick=()=>{if(!busy){panel.hidden=true;if(surface)surface.hidden=true;}};
+  panel.querySelector('[data-mute]').onclick=()=>{if(!client || !audioUp)return;muted=!muted;if(muted)client.mute();else client.unmute();actionLabel('[data-mute]',muted?'Unmute':'Mute');panel.querySelector('[data-mute]').setAttribute('aria-pressed',String(muted));};
   const phone=value=>{let digits=String(value || '').replace(/\D/g,'');if(digits.length===10)digits='91'+digits;return digits.replace(/^00/,'');};
   function attach() {
     document.querySelectorAll('[data-hans-request]').forEach(button=>{
@@ -184,7 +206,7 @@
   }
   async function refresh(){
     if(refreshing || stopped)return;refreshing=true;
-    try{const data=await api('leads');leads=data.leads || [];attach();if(data.enabled===false && !busy)panel.hidden=true;if(notice)notice.textContent='';}
+    try{const data=await api('leads');leads=data.leads || [];attach();if(data.enabled===false && !busy){panel.hidden=true;if(surface)surface.hidden=true;}if(notice)notice.textContent='';}
     catch(error){if(notice)notice.textContent=error.message;}
     finally{refreshing=false;}
   }
@@ -200,5 +222,5 @@
     quiet();stopped=true;generation++;clearInterval(refreshTimer);clearTimeout(poll);observer.disconnect();disconnect();
     if(sessionId)api('stop',{sessionId,owner},true).catch(()=>{});
   });
-  window.HansCalling={call,refresh,unlockAudio,hideIdle:()=>{if(!busy)panel.hidden=true;},isBusy:()=>busy,stop:()=>stop('Calling stopped.','user')};
+  window.HansCalling={call,refresh,unlockAudio,hideIdle:()=>{if(!busy){panel.hidden=true;if(surface)surface.hidden=true;}},isBusy:()=>busy,stop:()=>stop('Calling stopped.','user')};
 })();

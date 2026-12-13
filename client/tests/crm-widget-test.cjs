@@ -39,6 +39,8 @@ const server=http.createServer((_req,res)=>{res.setHeader('Content-Type','text/h
     });
     const boot=async()=>{writes=[];audioReady=false;state={session:null,call:null};await page.goto(base);await page.addScriptTag({content:widget});await page.waitForFunction(()=>document.querySelectorAll('[data-hans-request]').length===1);};
     await boot();assert.equal(await page.evaluate(()=>window.micCount),0,'page load must not request microphone');
+    assert.equal(await page.getByRole('dialog',{name:'Lead calling',includeHidden:true}).evaluate(element=>getComputedStyle(element).position),'fixed','CRM retains its existing floating popup');
+    assert.equal(await page.locator('.hc-panel').count(),0,'inline IVR presentation must be opt-in for the workspace only');
     assert.equal(await page.locator('tr').nth(1).getByRole('button',{name:'Call',exact:true}).count(),1,'fresh requested row has a Call button');
     await page.getByRole('button',{name:'Call',exact:true}).click();await page.waitForFunction(()=>window.micCount===1);
     await page.waitForTimeout(1000);assert.equal(writes.filter(w=>w.p.endsWith('/call')).length,0,'SDK audio alone must not dial');
