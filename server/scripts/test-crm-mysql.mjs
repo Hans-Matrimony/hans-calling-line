@@ -65,8 +65,8 @@ try {
   };
   const {app,service}=createCrmApp(store,{provider,verifyWebhook:req=>req.get('x-test-signature')==='valid'});
   http=app.listen(0,'127.0.0.1');await once(http,'listening');const base='http://127.0.0.1:'+http.address().port;
-  const request=async(path,{body,cookie,bridge=false,origin=true,signature}={})=>{
-    const res=await fetch(base+path,{method:body?'POST':'GET',headers:{...(body?{'Content-Type':'application/json'}:{}),...(origin?{Origin:process.env.PUBLIC_URL}:{}),...(cookie?{Cookie:cookie}:{}),...(bridge?{Authorization:'Bearer '+process.env.CRM_QUEUE_TOKEN,'X-CRM-User-ID':'7'}:{}),...(signature?{'x-test-signature':signature}:{})},...(body?{body:JSON.stringify(body)}:{})});
+  const request=async(path,{body,cookie,bridge=false,bridgeUserId=7,origin=true,signature,whatsappSignature}={})=>{
+    const res=await fetch(base+path,{method:body?'POST':'GET',headers:{...(body?{'Content-Type':'application/json'}:{}),...(origin?{Origin:process.env.PUBLIC_URL}:{}),...(cookie?{Cookie:cookie}:{}),...(bridge?{Authorization:'Bearer '+process.env.CRM_QUEUE_TOKEN,'X-CRM-User-ID':String(bridgeUserId)}:{}),...(signature?{'x-test-signature':signature}:{}),...(whatsappSignature?{'x-hub-signature-256':whatsappSignature}:{})},...(body?{body:JSON.stringify(body)}:{})});
     return {res,data:await res.text()};
   };
   const login=await request('/api/login',{body:{email:'seven@test.invalid',password:'test-password'}});assert.equal(login.res.status,200,login.data);
@@ -153,6 +153,9 @@ try {
   const directReport=JSON.parse((await request('/api/crm-reports',{cookie:adminCookie})).data);
   assert.equal(directReport.calls.find(call=>call.id===directId).queue,'direct');
   await (await import('./crm-inbound-test.mjs')).testInboundRouting(store);
+  await (await import('./ivr-followups-test.mjs')).testIvrFollowups(store,service,request,cookie,adminCookie);
+  await (await import('./crm-followup-concurrency-test.mjs')).testCrmDuringFollowup(store,service,providerCalls,request);
+  await (await import('./eazybe-session-test.mjs')).testEazybeSessions(store,base,request,cookie,adminCookie);
   await q('UPDATE users SET active_status=0 WHERE id=7');assert.equal((await request('/api/me',{cookie})).res.status,401);
   assert.equal((await request('/webhooks/crm/answer?kind=audio&id='+session.id,{body:{}})).res.status,403);
   console.log('PASS: real MySQL migration, Fresh requested calls, CRM credentials, ownership, audio gating, concurrency, idempotency, redial, callbacks, recordings, stop, reports unchanged CRM status, Auto Calling ownership, Fresh revalidation and auto retry deduplication.');

@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { normalizePhone, one, fail } from './store.js';
-import { publicUrl } from '../plivoTransport.js';
+import { publicUrl, plivoRequest } from '../plivoTransport.js';
 
 const escape = value => String(value).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&apos;'}[c]));
 const hangup = '<Response><Hangup/></Response>';
@@ -10,7 +10,7 @@ const phone = value => {
   try { return normalizePhone(value); } catch { return null; }
 };
 const callId = value => typeof value === 'string' && /^[a-zA-Z0-9_-]{1,128}$/.test(value);
-export function createInboundService(store) {
+export function createInboundService(store,provider=plivoRequest) {
   const q = store.query;
   const get = id => one(q,'SELECT * FROM hans_calling_inbound_calls WHERE call_uuid=?',[id]);
   const url = (event,id) => publicUrl()+'/webhooks/crm/inbound/'+event+'?'+new URLSearchParams({id});
@@ -36,7 +36,7 @@ export function createInboundService(store) {
       const last=await one(query,`SELECT c.id,c.crm_user_id,s.mobile,u.role,u.active_status
         FROM hans_calling_calls c LEFT JOIN users u ON u.id=c.crm_user_id
         LEFT JOIN hans_calling_inbound_settings s ON s.crm_user_id=c.crm_user_id
-        WHERE (c.request_id>=-1 OR c.request_id IN (-3,-4)) AND c.phone=? AND REPLACE(c.from_number,'+','')=?
+        WHERE (c.request_id>=-1 OR c.request_id IN (-3,-4,-5)) AND c.phone=? AND REPLACE(c.from_number,'+','')=?
           AND (c.call_uuid IS NOT NULL OR c.request_uuid IS NOT NULL)
           AND COALESCE(c.hangup_cause,'')<>'provider_rejected'
         ORDER BY c.created_at DESC,c.id DESC LIMIT 1`,[from,to.slice(1)]);
@@ -61,6 +61,11 @@ export function createInboundService(store) {
     if(!row) return hangup;
     const identity=body.DialALegUUID || body.CallUUID;
     if(identity!==id) throw fail(400,'Inbound call identity mismatch.');
+    // Completion may arrive before the answer callback. A completed B-leg is positive evidence.
+    if(body.DialStatus==='completed' || Number(body.DialBLegBillDuration)>0) {
+      await q(`UPDATE hans_calling_inbound_calls SET answered_at=COALESCE(answered_at,UTC_TIMESTAMP(3))
+        WHERE call_uuid=? AND destination IS NOT NULL`,[id]);
+    }
     if(eventName==='status' && ['answer','connected'].includes(body.DialAction)) {
       await q(`UPDATE hans_calling_inbound_calls SET status=IF(ended_at IS NULL,'connected',status),
         answered_at=COALESCE(answered_at,UTC_TIMESTAMP(3)), b_leg_uuid=COALESCE(b_leg_uuid,?)
@@ -77,5 +82,25 @@ export function createInboundService(store) {
     }
     return hangup;
   }
-  return {answer,event};
+  async function sweep() {
+    const rows=await q(`SELECT * FROM hans_calling_inbound_calls WHERE ended_at IS NULL
+      AND created_at<DATE_SUB(UTC_TIMESTAMP(3),INTERVAL 90 SECOND) ORDER BY created_at LIMIT 25`);
+    for(const row of rows) {
+      try {
+        const parent=await provider('Call/'+encodeURIComponent(row.call_uuid)+'/');
+        if(!parent.end_time)continue;
+        // Parent IVR billing cannot establish that a staff member answered.
+        let duration=null;
+        if(row.b_leg_uuid) {
+          const agent=await provider('Call/'+encodeURIComponent(row.b_leg_uuid)+'/');
+          if(agent.answer_time)duration=Math.max(0,Number(agent.bill_duration || agent.billed_duration || 0));
+        }
+        await q(`UPDATE hans_calling_inbound_calls SET ended_at=UTC_TIMESTAMP(3),status='ended',
+          answered_at=IF(? IS NULL,answered_at,COALESCE(answered_at,UTC_TIMESTAMP(3))),
+          bill_seconds=COALESCE(?,bill_seconds),hangup_cause=COALESCE(hangup_cause,'provider_outcome_unknown')
+          WHERE call_uuid=? AND ended_at IS NULL`,[duration,duration,row.call_uuid]);
+      } catch { /* Provider detail is retried; no guessed missed-call acknowledgement. */ }
+    }
+  }
+  return {answer,event,sweep};
 }

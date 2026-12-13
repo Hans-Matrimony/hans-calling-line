@@ -345,3 +345,20 @@
 .inbound-ring { background: var(--coral-dim, #fdecea); animation: inbound-pulse 1.2s ease-in-out infinite; }
 @keyframes inbound-pulse { 50% { filter: brightness(0.94); } }
 @media (prefers-reduced-motion: reduce) { .inbound-ring { animation: none; } }
+
+/* Keep the shared CRM workspace usable inside the Android phone viewport. */
+@media (max-width: 560px) {
+  .crm-workspace .side nav { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); width: 100%; }
+  .crm-workspace .side .nav { width: 100%; min-width: 0; min-height: 58px; height: auto; padding: 8px 4px; flex-direction: column; justify-content: center; gap: 5px; white-space: normal; text-align: center; font-size: 11px; line-height: 1.3; }
+  .crm-workspace .side .nav svg { flex: none; }
+  .ivr-calls .ad-scroll { overflow: visible; }
+  .ivr-calls .crm-table, .ivr-calls .crm-table tbody { display: block; width: 100%; min-width: 0; }
+  .ivr-calls .crm-table thead { display: none; }
+  .ivr-calls .crm-table tr { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 16px 12px; padding: 18px 0; border-bottom: 1px solid var(--line); }
+  .ivr-calls .crm-table td { min-width: 0; padding: 0; border: 0; white-space: normal; font-size: 13px; }
+  .ivr-calls .crm-table td::before { content: attr(data-label); display: block; margin-bottom: 5px; color: var(--muted); font: 500 10px var(--font-ui); }
+  .ivr-calls .crm-table td:first-child, .ivr-calls .crm-table td:last-child { grid-column: 1 / -1; }
+  .ivr-calls .crm-actions { flex-wrap: wrap; }
+  .ivr-calls .crm-actions .btn { white-space: nowrap; }
+  .ivr-calls .ad-tfoot { flex-wrap: wrap; gap: 12px; }
+}

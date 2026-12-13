@@ -3,6 +3,7 @@
 //   node scripts/cascade-test.mjs
 if (process.env.HANS_TEST_DATABASE !== 'isolated') throw new Error('Run npm test from server/ to use the disposable database.');
 import { readFileSync } from 'node:fs';
+import { expectedUtcOffset } from './test-timezone.mjs';
 
 // Point every pool connection at the scratch schema before anything imports pool.js, so the real
 // tables are never touched.
@@ -51,7 +52,7 @@ ok('3 numbers in cascade order', L[0].phones, ['+919810012345', '+919810099999',
 ok('phone = phones[1]', [L[0].phone, L[0].phone_idx], ['+919810012345', 1]);
 ok('single-number lead', L[2].phones, ['+13024170300']);
 ok('duplicate alternate deduped', L[3].phones, ['+919820011111']);
-ok('blank country falls back to the +44 dial code', [L[4].utc_offset, L[4].segment], ['1.00', 'non_india']);
+ok('blank country falls back to the +44 dial code', [L[4].utc_offset, L[4].segment], [expectedUtcOffset('Europe/London').toFixed(2), 'non_india']);
 ok('bad alternate dropped, good one kept', L[5].phones, ['+919830022222', '+919830033333']);
 ok('no NULL elements in any phones array', (await q(`SELECT count(*)::int n FROM leads WHERE array_position(phones, NULL) IS NOT NULL`)).rows[0].n, 0);
 

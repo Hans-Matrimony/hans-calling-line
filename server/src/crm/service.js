@@ -101,6 +101,7 @@ export function createCallingService(store, provider = plivoRequest) {
     return fresh ? dial('audio', row, 'sip:' + username + '_' + need('PLIVO_AUTH_ID') + '@phone.plivo.com') : row;
   }
   async function startCall(userId, body, { crmBridge = false } = {}) {
+    const callbackCall = body.callbackId != null;
     const direct = body.directSheetLeadId != null;
     // CRM validates its env allowlist. Only its authenticated bridge can request this category.
     if (direct && !crmBridge) throw fail(403,'Use Direct Sheet in CRM to call this lead.');
@@ -109,7 +110,8 @@ export function createCallingService(store, provider = plivoRequest) {
     const manualDigits = String(body.manualPhone ?? '').replace(/\D/g,'');
     const validManual = /^(?:91)?[6-9]\d{9}$/.test(manualDigits);
     if (!uuid(body.key) || !uuid(body.sessionId) || !uuid(body.owner)
-      || (direct ? !Number.isSafeInteger(Number(body.directSheetLeadId)) || Number(body.directSheetLeadId)<1 || bucket || manual || body.autoLeadId != null || body.requestId != null
+      || (callbackCall ? typeof body.callbackId!=='string' || !/^[a-zA-Z0-9_-]{1,128}$/.test(body.callbackId) || direct || bucket || manual || body.autoLeadId != null || body.requestId != null
+        : direct ? !Number.isSafeInteger(Number(body.directSheetLeadId)) || Number(body.directSheetLeadId)<1 || bucket || manual || body.autoLeadId != null || body.requestId != null
         : bucket ? !Number.isSafeInteger(Number(body.bucketLeadId)) || Number(body.bucketLeadId)<1 || manual || body.autoLeadId != null || body.requestId != null
         : manual ? !validManual || body.autoLeadId != null || body.requestId != null
         : body.autoLeadId ? !uuid(body.autoLeadId) || body.key !== body.autoLeadId : !Number.isSafeInteger(Number(body.requestId)))) throw fail(422,'Invalid call request.');
@@ -123,7 +125,12 @@ export function createCallingService(store, provider = plivoRequest) {
       const active = await one(query, 'SELECT id FROM hans_calling_calls WHERE crm_user_id=? AND ended_at IS NULL LIMIT 1', [userId]);
       if (active) throw fail(409,'A call is already in progress.');
       let lead;
-      if (direct) {
+      if (callbackCall) {
+        const source=await one(query,`SELECT f.phone FROM hans_calling_callbacks f
+          WHERE f.call_uuid=? AND f.crm_user_id=? AND f.status='open'`,[body.callbackId,userId]);
+        if(!source)throw fail(422,'This callback is closed or does not belong to you.');
+        lead={requestId:-5,leadId:0,leadType:-1,name:'Missed call callback',phone:source.phone};
+      } else if (direct) {
         const source = await one(query, `SELECT d.id,d.full_name AS name,d.user_phone AS phone FROM direct_sheet_leads d
           JOIN users u ON u.id=d.work_tse_id
           WHERE d.id=? AND d.work_tse_id=? AND d.crm_profile_id IS NULL

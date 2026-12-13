@@ -17,7 +17,9 @@ export function createStore(env = process.env) {
     try {
       const [row] = await q('SELECT GET_LOCK(?, 5) AS acquired', [`hans_calling:${key}`]);
       if (Number(row.acquired) !== 1) throw Object.assign(new Error('Calling operation in progress. Retry shortly.'), { status: 409 });
-      try { return await fn(q); }
+      try { return await fn(q,{
+        begin:()=>connection.beginTransaction(),commit:()=>connection.commit(),rollback:()=>connection.rollback(),
+      }); }
       finally { await q('SELECT RELEASE_LOCK(?)', [`hans_calling:${key}`]); }
     } finally { connection.release(); }
   };

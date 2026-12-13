@@ -4,6 +4,7 @@
 //   node scripts/hubspot-test.mjs
 if (process.env.HANS_TEST_DATABASE !== 'isolated') throw new Error('Run npm test from server/ to use the disposable database.');
 import { readFileSync } from 'node:fs';
+import { expectedUtcOffset } from './test-timezone.mjs';
 
 const base = process.env.DATABASE_URL;
 process.env.DATABASE_URL = base + (base.includes('?') ? '&' : '?') + 'options=' + encodeURIComponent('-c search_path=scratch');
@@ -93,7 +94,7 @@ ok('the pull that changed the queue is remembered on the rep', [change.added, ch
 
 const c101 = await lead('101');
 ok('name, country, timezone, segment', [c101.name, c101.country, Number(c101.utc_offset), c101.segment, c101.status, c101.source],
-  ['L. Corcoran', 'United Kingdom', 1, 'non_india', 'queued', 'hubspot']);
+  ['L. Corcoran', 'United Kingdom', expectedUtcOffset('Europe/London'), 'non_india', 'queued', 'hubspot']);
 ok('enum values become labels, not internal codes', [c101.extra.leadStage, c101.extra.lifecycle], ['Day 1', 'Inbound Leads']);
 ok('HubSpot record link built from the portal id', c101.extra.hubspotUrl, 'https://app.hubspot.com/contacts/40009480/record/0-1/101');
 ok('phone in the name field is read as the number', (await lead('102')).phones, ['+905357807757']);
@@ -204,7 +205,7 @@ CONTACTS.at(-1).properties.country = 'Germany';
 await hubspot.pullQueue(uid);
 const fixed = await lead('108');
 ok('country filled in HubSpot: the lead becomes dialable on the next poll',
-  [Number(fixed.utc_offset), fixed.country, fixed.status], [2, 'Germany', 'queued']);
+  [Number(fixed.utc_offset), fixed.country, fixed.status], [expectedUtcOffset('Europe/Berlin'), 'Germany', 'queued']);
 
 // --- 12b. two contacts on one number are one lead, not two dials --------------------------------
 CONTACTS.push(contact('110', { firstname: 'Twice', phone: '+447931574398', country: 'United Kingdom' }));
