@@ -210,7 +210,7 @@ export function createCallingService(store, provider = plivoRequest) {
     if (!['audio','call'].includes(kind) || !uuid(id)) return emptyXml;
     let row = await get(kind,id);
     if (!row) return emptyXml;
-    const callUUID = body.CallUUID;
+    const callUUID = body.CallUUID || (eventName === 'recording' ? body.call_uuid : undefined);
     if (callUUID && typeof callUUID === 'string') {
       if (row.call_uuid && row.call_uuid !== callUUID) throw fail(409, 'Provider call identifier mismatch.');
       await q(`UPDATE ${table(kind)} SET call_uuid=COALESCE(call_uuid,?) WHERE id=?`, [callUUID,id]);
@@ -292,6 +292,18 @@ export function createCallingService(store, provider = plivoRequest) {
             }
           } catch { /* provider/CDR availability is retried */ }
         }
+      }
+      // Recording acceptance/completion callbacks can be delayed or lost after the file is created.
+      // Recover only a recording whose provider call UUID matches this exact owned call.
+      const recordings=await q(`SELECT id,call_uuid FROM hans_calling_calls WHERE recording_started=1 AND recording_id IS NULL
+        AND ended_at IS NOT NULL AND call_uuid IS NOT NULL AND created_at>DATE_SUB(UTC_TIMESTAMP(),INTERVAL 7 DAY)
+        ORDER BY created_at DESC LIMIT 5`);
+      for(const row of recordings) {
+        try {
+          const result=await provider('Recording/?'+new URLSearchParams({call_uuid:row.call_uuid,limit:'20'}));
+          const recording=result.objects?.find(item=>item.call_uuid===row.call_uuid && typeof item.recording_id==='string' && item.recording_id.length>0 && item.recording_id.length<=128);
+          if(recording)await q('UPDATE hans_calling_calls SET recording_id=? WHERE id=? AND recording_id IS NULL',[recording.recording_id,row.id]);
+        } catch { /* Recording availability is retried independently of the call result. */ }
       }
     } finally { sweeping = false; }
   }

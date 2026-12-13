@@ -106,6 +106,7 @@ try {
   }
   const redial=await service.startCall(7,{...body,key:randomUUID()});assert.notEqual(redial.id,call.id);
   await service.stopOwned(7,{owner,sessionId:session.id});await service.sweep();
+  await (await import('./crm-recording-recovery-test.mjs')).testRecordingRecovery(store,service,call.id,provider);
   assert.ok((await service.state(7)).session.ended_at);
   assert.equal(before,JSON.stringify(await q('SELECT * FROM user_request_leads ORDER BY id')),'calling must not change CRM pick/not-pick records');
   await q('INSERT INTO hans_calling_admins VALUES(?,?,?,1)',['legacy-admin','admin@test.invalid',hash]);
