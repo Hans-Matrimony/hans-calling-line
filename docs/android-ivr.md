@@ -6,6 +6,8 @@ The executive workspace opens on Dialer, with a large number field and Call butt
 
 The Android host resizes for the number keyboard, temporarily hides non-calling header/navigation chrome, and restores host settings when leaving IVR. Short viewports use compact controls; the keyboard is dismissed when a call starts. Browser regression checks cover 320/360-pixel phones, a 260-pixel-high keyboard viewport, landscape/desktop call controls, callbacks, consent, admin assignment and recording playback. These mocked checks do not establish real two-way voice quality.
 
+Dashboard polling pauses while the document is hidden and cancels its in-flight fetches when the Android WebView stops. Returning to the foreground or regaining connectivity refreshes immediately. Aborted and superseded responses cannot replace current data or create a false dashboard error; the last successful data remains visible during a genuine refresh failure. Server errors remain actionable through Try again. This changes only the standalone workspace's fetching lifecycle, without changing CRM API routes, permissions, storage or the legacy CRM popup.
+
 The Eazybe Android app has an IVR navigation item that opens the existing Calling Line UI at `https://hans-calling-line.api.hansastro.com/`. It uses the same Plivo account, CRM TSE identity, MySQL calling tables, signed provider callbacks and recording playback. No shared server credential, CRM password, Plivo secret or WhatsApp token is embedded in Android. Native SIM call tracking and its MongoDB API remain independent.
 
 ## Separate Eazybe identity bridge; existing CRM path preserved

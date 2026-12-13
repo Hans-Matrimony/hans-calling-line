@@ -39,16 +39,28 @@ export default function CrmWorkspace({me,onLogout}:{me:Me;onLogout:()=>void}) {
   },[me.role]);
   useEffect(()=>{
     let live=true;
-    setLoading(true);
+    let request:AbortController|null=null;
+    const foreground=()=>document.visibilityState!=='hidden';
     const load=async()=>{
+      if(!foreground())return;
+      request?.abort();
+      const current=new AbortController();request=current;
+      setLoading(true);
       try {
         const params=new URLSearchParams({from,to,userId,page:String(page)});
-        const data=await api<Report>('/api/crm-reports?'+params);
-        const pending=me.role==='admin'?null:await api<{leads:Lead[]}>('/api/calling/leads');
-        if(live){setReport(data);if(pending)setLeads(pending.leads);setError('');setUpdated(new Date().toLocaleTimeString('en-IN',{timeZone:'Asia/Kolkata',hour:'2-digit',minute:'2-digit'}));}
-      }catch(e){if(live)setError((e as Error).message);}finally{if(live)setLoading(false);}
+        const [data,pending]=await Promise.all([
+          api<Report>('/api/crm-reports?'+params,{signal:current.signal}),
+          me.role==='admin'?Promise.resolve(null):api<{leads:Lead[]}>('/api/calling/leads',{signal:current.signal}),
+        ]);
+        if(live && request===current && !current.signal.aborted){setReport(data);if(pending)setLeads(pending.leads);setError('');setUpdated(new Date().toLocaleTimeString('en-IN',{timeZone:'Asia/Kolkata',hour:'2-digit',minute:'2-digit'}));}
+      }catch(e){if(live && request===current && !current.signal.aborted && foreground())setError(e instanceof TypeError?'Connection interrupted. Your latest loaded data is still available. Please retry.':(e as Error).message);}
+      finally{if(live && request===current)setLoading(false);}
     };
-    load();const timer=setInterval(load,15000);return()=>{live=false;clearInterval(timer);};
+    const visible=()=>{if(document.visibilityState==='hidden'){request?.abort();setLoading(false);}else load();};
+    const online=()=>load();
+    document.addEventListener('visibilitychange',visible);window.addEventListener('online',online);
+    load();const timer=setInterval(load,15000);
+    return()=>{live=false;request?.abort();clearInterval(timer);document.removeEventListener('visibilitychange',visible);window.removeEventListener('online',online);};
   },[from,to,userId,page,me.role,refresh]);
   const money=(value:string|null)=>value===null?'Pending':'\u20b9'+(Number(value)*(report?.usdToInr || 80)).toFixed(2);
   const admin=me.role==='admin';
@@ -89,7 +101,7 @@ export default function CrmWorkspace({me,onLogout}:{me:Me;onLogout:()=>void}) {
       </div>}
       <div className="ad-screen crm-screen" aria-busy={loading}>
         {recording&&<section className="panel crm-report-panel" aria-label="Call recording"><div className="panel-head"><h2 className="crm-panel-title">Call recording</h2><button className="btn btn-mini" onClick={()=>setRecording(null)}>Close player</button></div><audio key={recording} controls autoPlay preload="none" src={API+'/api/crm-recordings/'+recording} style={{width:'100%'}}>Your device does not support audio playback.</audio></section>}
-        {error&&<div className="crm-error" role="alert"><strong>Could not update dashboard</strong><p>{error}</p><button className="btn btn-mini" onClick={()=>setRefresh(value=>value+1)}>Try again</button></div>}
+        {error&&<div className="crm-error" role="alert"><strong>Could not refresh calling activity</strong><p>{error}</p><button className="btn btn-mini" onClick={()=>setRefresh(value=>value+1)}>Try again</button></div>}
         {!admin&&<div id="hans-call-surface" tabIndex={-1}/>}
         {view==='dialer'&&!admin&&!callActive&&<section className="panel crm-dialer" aria-label="Dial a number">
           <div className="crm-dialer-heading"><span className="crm-dialer-icon"><Phone/></span><div><h2>Make a call</h2><p>Enter a customer&apos;s mobile number to get started.</p></div></div>
