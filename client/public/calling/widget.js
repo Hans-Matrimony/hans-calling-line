@@ -18,11 +18,65 @@
     const icon=path=>'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">'+path+'</svg>';
     const phone=icon('<path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.8 19.8 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6A19.8 19.8 0 0 1 2.12 4.18 2 2 0 0 1 4.1 2h3a2 2 0 0 1 2 1.72c.13.96.36 1.9.7 2.81a2 2 0 0 1-.45 2.11L8.1 9.9a16 16 0 0 0 6 6l1.26-1.26a2 2 0 0 1 2.11-.45c.9.34 1.85.57 2.81.7A2 2 0 0 1 22 16.92z"/>');
     const mic=icon('<rect x="9" y="2" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/>');
-    panel.innerHTML='<div class="hc-heading"><span>OUTGOING CALL</span><span class="hc-phase" data-phase-label role="status" aria-live="polite">Connecting audio</span></div><div class="hc-person"><span class="hc-avatar">'+phone+'</span><div><h2 data-name></h2><p data-phone></p></div></div><div class="hc-progress"><strong data-timer aria-label="Call duration">00:00</strong><p data-status role="status" aria-live="polite"></p></div><div class="hc-actions"><button type="button" data-mute disabled aria-pressed="false">'+mic+'<span data-label>Mute</span></button><button type="button" data-stop>'+phone+'<span data-label>Cancel</span></button><button type="button" data-close hidden>Close</button></div>';
+    const speaker=icon('<path d="m11 5-6 4H2v6h3l6 4V5zM15.5 8.5a5 5 0 0 1 0 7M19 5a10 10 0 0 1 0 14"/>');
+    panel.innerHTML='<div class="hc-heading"><span>OUTGOING CALL</span><span class="hc-phase" data-phase-label role="status" aria-live="polite">Connecting audio</span></div><div class="hc-person"><span class="hc-avatar">'+phone+'</span><div><h2 data-name></h2><p data-phone></p></div></div><div class="hc-progress"><strong data-timer aria-label="Call duration">00:00</strong><p data-status role="status" aria-live="polite"></p></div><div class="hc-actions"><button type="button" data-mute disabled aria-pressed="false">'+mic+'<span data-label>Mute</span></button><button type="button" data-speaker aria-label="Speaker" aria-pressed="false" disabled hidden>'+speaker+'<span data-label>Speaker</span></button><button type="button" data-stop>'+phone+'<span data-label>Cancel</span></button><button type="button" data-close hidden>Close</button></div><p class="hc-audio-route" data-audio-route hidden aria-live="polite"></p><p class="hc-audio-error" data-audio-error role="status" hidden></p>';
     surface.appendChild(panel);
     surface.hidden=true;
   } else document.body.appendChild(panel);
   const actionLabel=(selector,label)=>{const button=panel.querySelector(selector);const text=button.querySelector('[data-label]');if(text)text.textContent=label;else button.textContent=label;};
+  let nativePort=null,nativeState=null,nativeSequence=0,nativeAudioWanted=false,switchingAudio=false;
+  const audioRequests=new Map();
+  function paintAudioControls() {
+    if(!surface)return;
+    const button=panel.querySelector('[data-speaker]'),label=panel.querySelector('[data-audio-route]');
+    button.hidden=!nativePort || !nativeState?.active;
+    button.disabled=switchingAudio || !audioUp || !nativeState?.active || !nativeState?.canToggle;
+    button.setAttribute('aria-pressed',String(Boolean(nativeState?.speaker)));
+    label.hidden=!nativePort || !nativeState?.active;
+    label.textContent=({earpiece:'Phone earpiece',speaker:'Speaker',headset:'Headset'})[nativeState?.route] || '';
+  }
+  function nativeAudio(action,extra={}) {
+    if(!nativePort)return Promise.resolve(null);
+    const id=++nativeSequence;
+    return new Promise((resolve,reject)=>{
+      const timeout=setTimeout(()=>{audioRequests.delete(id);reject(new Error('Audio controls did not respond. Please retry.'));},6000);
+      audioRequests.set(id,{resolve,reject,timeout});
+      try{nativePort.postMessage(JSON.stringify({id,action,...extra}));}
+      catch(error){clearTimeout(timeout);audioRequests.delete(id);reject(error);}
+    });
+  }
+  const audioError=error=>{if(surface){const label=panel.querySelector('[data-audio-error]');label.textContent=error.message;label.hidden=false;}};
+  const clearAudioError=()=>{if(surface)panel.querySelector('[data-audio-error]').hidden=true;};
+  const releaseNativeAudio=()=>{nativeAudioWanted=false;nativeAudio('stop').catch(()=>{});};
+  function acceptAudioPort(event) {
+    if(event.data!=='hans-ivr-audio' || event.ports?.length!==1 || (event.source && event.source!==window))return;
+    nativePort?.close();
+    for(const pending of audioRequests.values()){clearTimeout(pending.timeout);pending.reject(new Error('Audio controls reconnected.'));}
+    audioRequests.clear();nativePort=event.ports[0];nativeState=null;
+    nativePort.onmessage=event=>{
+      let response;try{response=JSON.parse(event.data);}catch{return;}
+      if(response.type==='state')nativeState=response;
+      else {
+        const pending=audioRequests.get(response.id);if(!pending)return;
+        audioRequests.delete(response.id);clearTimeout(pending.timeout);
+        if(response.ok){nativeState=response.state;pending.resolve(response.state);}
+        else pending.reject(new Error(response.error || 'Could not change audio output.'));
+      }
+      paintAudioControls();
+    };
+    nativePort.start();
+    nativeAudio(nativeAudioWanted?'start':'status').then(paintAudioControls).catch(audioError);
+  }
+  if(surface) {
+    window.addEventListener('message',acceptAudioPort);
+    panel.querySelector('[data-speaker]').onclick=async()=>{
+      if(!nativePort || !nativeState?.active || switchingAudio)return;
+      switchingAudio=true;clearAudioError();paintAudioControls();
+      try{await nativeAudio('speaker',{enabled:!nativeState.speaker});}
+      catch(error){audioError(error);}
+      finally{switchingAudio=false;paintAudioControls();}
+    };
+  }
   let currentPhase=null;
   const phase=(value,active=!['ended','error','ready'].includes(value))=>{
     if(!surface || (currentPhase===value && panel.dataset.active===String(active)))return;
@@ -30,6 +84,7 @@
     const names={audio:'Connecting audio',calling:'Calling',ringing:'Ringing',connected:'Connected',ending:'Ending call',ended:'Call ended',error:'Call unsuccessful',ready:'Audio ready'};
     panel.querySelector('[data-phase-label]').textContent=names[value] || value;
     window.dispatchEvent(new CustomEvent('hans:calling-state',{detail:{phase:value,active}}));
+    if(value==='connected' && nativePort && nativeAudioWanted)nativeAudio('refresh').catch(audioError);
   };
   const status=(message,state)=>{const label=panel.querySelector('[data-status]');if(label.textContent!==message)label.textContent=message;if(state)phase(state);};
   let elapsedTick=null,answeredTime=null;
@@ -84,10 +139,12 @@
   }
 
   function disconnect() {
+    releaseNativeAudio();clearAudioError();
     stopClock();
     audioGeneration++;audioUp=false;activeUUID=null;muted=false;
     if(client){client.removeAllListeners();try{client.hangup();}catch{}try{client.logout();}catch{}client=null;}
     panel.querySelector('[data-mute]').disabled=true;actionLabel('[data-mute]','Mute');panel.querySelector('[data-mute]').setAttribute('aria-pressed','false');
+    paintAudioControls();
   }
   function check(current) {if(current!==generation)throw new Error('Call cancelled.');}
   async function sdk() {
@@ -105,6 +162,7 @@
     try {await Promise.race([probe,new Promise((_,reject)=>{timeout=setTimeout(()=>reject(new Error('Microphone permission timed out.')),30000);})]);}
     finally{clearTimeout(timeout);}
     check(current);
+    if(surface){nativeAudioWanted=true;clearAudioError();await nativeAudio('start');check(current);}
     const [credentials]=await Promise.all([api('credentials',{owner}),sdk()]);check(current);
     const Constructor=window.Plivo.default || window.Plivo;
     client=new Constructor({debug:'ERROR',permOnClick:true,enableTracking:false,closeProtection:false}).client;
@@ -114,13 +172,13 @@
     client.on('onLogin',()=>{if(audioToken===audioGeneration)logged=true;});
     client.on('onLoginFailed',()=>{if(audioToken===audioGeneration)failed=new Error('Audio login failed.');});
     client.on('onMediaPermission',event=>{if(audioToken===audioGeneration && event.status==='failure')failed=new Error('Microphone permission denied.');});
-    client.on('onConnectionChange',info=>{if(audioToken===audioGeneration && info.state==='disconnected'){audioUp=false;failed=new Error('Audio connection lost.');}});
+    client.on('onConnectionChange',info=>{if(audioToken===audioGeneration && info.state==='disconnected'){audioUp=false;releaseNativeAudio();paintAudioControls();failed=new Error('Audio connection lost.');}});
     client.on('onIncomingCall',(_caller,_headers,info)=>{
       if(audioToken!==audioGeneration || activeUUID){client?.reject(info.callUUID);return;}
       activeUUID=info.callUUID;if(!client.answer(info.callUUID,'reject'))failed=new Error('Could not connect audio.');
     });
-    client.on('onCallAnswered',info=>{if(audioToken===audioGeneration && info?.callUUID===activeUUID)audioUp=true;});
-    const ended=info=>{if(audioToken===audioGeneration && info?.callUUID===activeUUID){audioUp=false;activeUUID=null;}};
+    client.on('onCallAnswered',info=>{if(audioToken===audioGeneration && info?.callUUID===activeUUID){audioUp=true;paintAudioControls();}});
+    const ended=info=>{if(audioToken===audioGeneration && info?.callUUID===activeUUID){audioUp=false;activeUUID=null;releaseNativeAudio();paintAudioControls();}};
     client.on('onCallTerminated',(_cause,info)=>ended(info));client.on('onIncomingCallCanceled',ended);
     client.on('onCallFailed',(_cause,info)=>ended(info));
     if(!client.loginWithAccessToken(credentials.token))throw new Error('Audio login was rejected.');
@@ -135,7 +193,7 @@
       check(current);if(failed)throw failed;
       const state=await api('state');check(current);
       if(state.session?.id!==sessionId || state.session?.ended_at || state.session?.stop_requested)throw new Error('Audio session ended. Try again.');
-      if(audioUp && state.session.status==='ready'){panel.querySelector('[data-mute]').disabled=false;return;}
+      if(audioUp && state.session.status==='ready'){if(nativePort)await nativeAudio('refresh');check(current);panel.querySelector('[data-mute]').disabled=false;paintAudioControls();return;}
       await sleep(600);
     }
     throw new Error('Audio connection timed out.');
@@ -246,7 +304,8 @@
   window.addEventListener('pagehide',()=>{
     if(surface)document.removeEventListener('visibilitychange',clockVisibility);
     quiet();stopped=true;generation++;clearInterval(refreshTimer);clearTimeout(poll);observer.disconnect();disconnect();
+    if(surface)window.removeEventListener('message',acceptAudioPort);
     if(sessionId)api('stop',{sessionId,owner},true).catch(()=>{});
   });
-  window.HansCalling={call,refresh,unlockAudio,hideIdle:()=>{if(!busy){panel.hidden=true;if(surface)surface.hidden=true;}},isBusy:()=>busy,stop:()=>stop('Calling stopped.','user')};
+  window.HansCalling={call,refresh,unlockAudio,acceptsNativeAudio:Boolean(surface),hideIdle:()=>{if(!busy){panel.hidden=true;if(surface)surface.hidden=true;}},isBusy:()=>busy,stop:()=>stop('Calling stopped.','user')};
 })();

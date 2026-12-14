@@ -66,6 +66,11 @@ const server=app.listen(0,'127.0.0.1');
       await page.getByRole('button',{name:'Mark done',exact:true}).click();
       await page.getByRole('cell',{name:/Completed$/}).waitFor();
       await page.getByRole('button',{name:'Call history',exact:true}).click();
+      if(!admin){
+        assert.equal(await page.getByRole('heading',{name:'Recents',exact:true}).isVisible(),true);
+        assert.equal(await page.locator('body').innerText().then(text=>/cost|\u20b9|\busd\b/i.test(text)),false,'personal history must not show any call or audio costs');
+        await page.getByRole('button',{name:'Call details for +919888880001',exact:true}).click();
+      }
       await page.getByRole('link',{name:'Play recording for Test customer'}).click();
       assert.equal(await page.locator('audio').getAttribute('src'),'/api/crm-recordings/recorded-call-1');
       await page.getByRole('button',{name:'Close player'}).click();

@@ -75,6 +75,10 @@ Missing configuration or permission does not remove callbacks. Failed and uncert
 
 ## Android configuration and security
 
+The Android host supports in-call earpiece/speaker switching through a private `WebMessagePort` transferred only to the configured HTTPS main frame. The shared widget enables its Speaker button only after native routing acknowledgement; a regular browser or older APK does not receive a non-functional toggle. Android 12+ uses communication-device selection, with communication mode and speaker routing on older versions. Wired headset output is respected. Routing and volume-key ownership are released on call end, SDK disconnect, navigation and host stop; no volume level is forced. Physical two-way audio and earpiece/speaker verification still require a handset test.
+
+Executive call history uses date groups in IST, call result/duration, expandable details, recordings and manual redial through the existing API. Executive views omit costs; admin reports retain billing fields and stored accounting data is unchanged. Incoming calls remain in Incoming & callbacks.
+
 The default URL is the existing Calling Line origin. Override `IVR_CALLING_URL` in the build process environment if the deployment origin changes. Only a root HTTPS origin with the default port is supported. Third-party navigation, mixed content, local file access and third-party cookies are disabled. Only audio capture from the configured HTTPS document can receive microphone permission. CRM session cookies and origin storage are cleared on Eazybe logout/workspace change. Incoming mobile routing requires no Android background microphone service.
 
 ## Validation
