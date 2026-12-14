@@ -13,7 +13,7 @@ const server=app.listen(0,'127.0.0.1');
   fs.mkdirSync(shots,{recursive:true});
   try {
     const page=await browser.newPage({viewport:{width:360,height:640}});
-    const errors=[],writes=[];let state={session:null,call:null},audioReady=false,slowState=false;
+    const errors=[],writes=[];let state={session:null,call:null},audioReady=false,slowState=false,enabled=true;
     page.on('pageerror',e=>errors.push(e.message));
     await page.addInitScript(()=>{
       window.micCount=0;window.denyMic=false;
@@ -35,7 +35,7 @@ const server=app.listen(0,'127.0.0.1');
       let data;
       if(url.pathname==='/api/me')data={id:7,email:'staff@example.test',role:'rep',storage:'crm'};
       else if(url.pathname==='/api/crm-reports')data={calls:[],sessions:[],agents:[],totals:{calls:0,connected:0,bill_seconds:0,cost_usd:'0'},usdToInr:80};
-      else if(url.pathname==='/api/calling/leads')data={leads:[]};
+      else if(url.pathname==='/api/calling/leads')data={leads:[],enabled};
       else if(url.pathname.endsWith('/credentials'))data={token:'mock-only'};
       else if(url.pathname.endsWith('/audio')){state.session={id:'mock-session',owner_token:body.owner,status:'starting',ended_at:null};data={...state.session};await page.evaluate(()=>window.incoming());}
       else if(url.pathname.endsWith('/state')){if(slowState)await new Promise(resolve=>setTimeout(resolve,5000));if(state.session)state.session.status=audioReady?'ready':'starting';data=state;}
@@ -102,6 +102,8 @@ const server=app.listen(0,'127.0.0.1');
     await page.setViewportSize({width:360,height:260});
     await fits(field);await fits(dial);
     assert.equal(await keypad.isVisible(),false,'hide the built-in keypad while typing with the system keyboard');
+    for(const width of [280,320]){await page.setViewportSize({width,height:220});await fits(field);await fits(dial);}
+    await page.setViewportSize({width:360,height:260});
     assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));
     await page.screenshot({path:path.join(shots,'dialer-keyboard-size.png'),fullPage:true});
     await page.setViewportSize({width:360,height:640});
@@ -165,9 +167,10 @@ const server=app.listen(0,'127.0.0.1');
     const endedDuration=await card.locator('[data-timer]').innerText();
     await page.waitForTimeout(1200);
     assert.equal(await card.locator('[data-timer]').innerText(),endedDuration,'elapsed timer stops when the call ends');
-    await field.waitFor();
+    assert.equal(await field.count(),0,'the ended card must not render a second dialer beneath the call result');
     assert.equal(await card.getByRole('button',{name:'End call',exact:true}).count(),0,'ended card must not offer a stale hangup action');
     await card.getByRole('button',{name:'Close',exact:true}).click();
+    await field.waitFor();
     await page.evaluate(()=>window.denyMic=true);
     const callCount=writes.filter(w=>w.path.endsWith('/call')).length;
     await dial.click();
@@ -184,6 +187,24 @@ const server=app.listen(0,'127.0.0.1');
     await page.getByText('Call unsuccessful',{exact:true}).waitFor();
     assert.equal(await speaker.isVisible(),false,'SDK disconnect releases speaker routing without waiting for a slow status response');
     slowState=false;
+    await card.getByRole('button',{name:'Close',exact:true}).click();
+    const longName='Customer '+('LongUnbrokenName'.repeat(16));
+    await page.evaluate(name=>window.HansCalling.call({requestId:0,name,phone:'+91 98888 80001',leadType:-1,manualPhone:'9888880001',manualDialKey:crypto.randomUUID()}),longName);
+    await page.getByText('Ringing',{exact:true}).waitFor();
+    state.call.answered_at=new Date(Date.now()-3000).toISOString().replace('T',' ').slice(0,23);
+    await page.getByText('Connected',{exact:true}).waitFor();
+    assert.equal(await card.locator('[data-name]').innerText(),longName);
+    for(const [width,height] of [[280,568],[320,480],[360,640],[568,260],[753,253],[980,300],[1024,600]]){
+      await page.setViewportSize({width,height});await card.scrollIntoViewIfNeeded();
+      await page.screenshot({path:path.join(shots,'long-call-'+width+'x'+height+'.png'),fullPage:true});
+      assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));
+      await fits(card.locator('[data-name]'));await fits(card.locator('[data-phone]'));await fits(card.locator('[data-timer]'));
+      for(const name of ['Mute','Speaker','End call'])await fits(card.getByRole('button',{name,exact:true}));
+    }
+    await card.getByRole('button',{name:'End call',exact:true}).click();await page.getByText('Call ended',{exact:true}).waitFor();
+    assert.equal(await field.count(),0,'ended state stays a single screen even after long-name redial');
+    enabled=false;await page.evaluate(()=>window.HansCalling.refresh());await field.waitFor();
+    assert.equal(await card.isVisible(),false,'server-disabled idle controls also notify the workspace so it cannot get stuck on a blank screen');
     assert.deepEqual(errors,[]);
     await page.close();
     console.log('PASS: phone keypad, hold/delete/plus/paste, no double keyboard, one-second elapsed ticks during a slow status API, mobile/desktop call controls, timer/mute/end/error and no external calls.');

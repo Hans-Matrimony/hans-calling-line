@@ -7,13 +7,19 @@ import InboundCalls from './InboundCalls';
 import PhoneDialer from './PhoneDialer';
 import PhoneCallHistory from './PhoneCallHistory';
 import type { HistoryCall } from './PhoneCallHistory';
+import { formatCrmDate } from '../lib/crmDates';
 
 type Call = { queue?:'requested'|'auto'|'manual'|'bucket'|'direct'|'callback';outcome?:string|null;disposition?:string|null;id:string;lead_name:string;phone:string;tse_name:string;status:string;created_at:string;answered_at:string|null;ended_at:string|null;bill_seconds:number|null;cost_usd:string|null;recording_id:string|null;hangup_cause:string|null };
 type Session = { id:string;tse_name:string;status:string;created_at:string;ended_at:string|null;cost_usd:string|null };
 type Lead = {requestId:number;name:string;phone:string;leadType:number;callbackId?:string;manualPhone?:string;manualDialKey?:string};
 type Report = {calls:Call[];sessions:Session[];agents:{id:number;name:string;email:string}[];totals:{calls:number;connected:number;bill_seconds:number;cost_usd:string};usdToInr:number};
-declare global {interface Window {HansCallingConfig?:{base:string;sdk:string;csrf?:string;surfaceId?:string};HansCalling?:{call:(lead:Lead)=>void;refresh:()=>void};}}
-const date=(value:string)=>new Date(value.replace(' ','T')+'Z').toLocaleString('en-IN',{timeZone:'Asia/Kolkata',day:'2-digit',month:'short',year:'numeric',hour:'2-digit',minute:'2-digit'});
+declare global {interface Window {HansCallingConfig?:{base:string;sdk:string;csrf?:string;surfaceId?:string};HansCalling?:{call:(lead:Lead)=>void;refresh:()=>void;hideIdle?:()=>void};}}
+const date=(value:string)=>formatCrmDate(value,{day:'2-digit',month:'short',year:'numeric',hour:'2-digit',minute:'2-digit'});
+function MetricValue({value,full,prefix='',unit}:{value:number;full:string;prefix?:string;unit?:string}) {
+  const compact=Math.abs(value)>=(prefix?1000:10000);
+  const label=compact?prefix+new Intl.NumberFormat('en',{notation:'compact',maximumFractionDigits:1}).format(value):full;
+  return <><strong className="v" title={full} aria-label={full+(unit?' '+unit:'')}>{label}{unit&&<small>{unit}</small>}</strong>{compact&&<span className="crm-metric-exact">{full}{unit?' '+unit:''}</span>}</>;
+}
 type View = 'dialer' | 'overview' | 'calls' | 'sessions' | 'leads' | 'inbound';
 const titles: Record<View,string> = {dialer:'Dialer',overview:'Overview',calls:'Call history',sessions:'Audio sessions',leads:'Requested leads',inbound:'Incoming & callbacks'};
 function Status({value}:{value:string}) {
@@ -27,6 +33,7 @@ export default function CrmWorkspace({me,onLogout}:{me:Me;onLogout:()=>void}) {
   const [widgetReady,setWidgetReady]=useState(false);
   const [manualPhone,setManualPhone]=useState('');
   const [callActive,setCallActive]=useState(false);
+  const [callVisible,setCallVisible]=useState(false);
   const [historyFilters,setHistoryFilters]=useState(false);
   const [recording,setRecording]=useState<string|null>(null);
   const [view,setView]=useState<View>(me.role==='admin'?'overview':'dialer');
@@ -34,12 +41,14 @@ export default function CrmWorkspace({me,onLogout}:{me:Me;onLogout:()=>void}) {
   useEffect(()=>{
     if(me.role==='admin')return;
     window.HansCallingConfig={base:API+'/api/calling',sdk:API+'/calling/plivo.js',surfaceId:'hans-call-surface'};
-    const onCallState=(event:Event)=>setCallActive((event as CustomEvent<{active:boolean}>).detail.active);
+    const onCallState=(event:Event)=>{setCallActive((event as CustomEvent<{active:boolean}>).detail.active);setCallVisible(true);};
+    const onCallClosed=()=>setCallVisible(false);
     window.addEventListener('hans:calling-state',onCallState);
+    window.addEventListener('hans:calling-closed',onCallClosed);
     const script=document.createElement('script');script.src=API+'/calling/widget.js';
     script.onload=()=>setWidgetReady(true);script.onerror=()=>setError('Could not load calling controls. Refresh this page.');document.body.appendChild(script);
     // Reload on logout to fully dispose the shared native widget and its SDK listeners.
-    return ()=>window.removeEventListener('hans:calling-state',onCallState);
+    return ()=>{window.removeEventListener('hans:calling-state',onCallState);window.removeEventListener('hans:calling-closed',onCallClosed);};
   },[me.role]);
   useEffect(()=>{
     let live=true;
@@ -87,21 +96,21 @@ export default function CrmWorkspace({me,onLogout}:{me:Me;onLogout:()=>void}) {
   const callTable=(preview=false)=>!admin?<PhoneCallHistory calls={report?.calls||[]} total={count} loading={loading} ready={widgetReady} callActive={callActive} preview={preview} page={page} onPage={setPage} onViewAll={()=>setView('calls')} onRedial={redial} onRecording={call=>setRecording(call.id)} onFilter={()=>setHistoryFilters(value=>!value)} filtersOpen={historyFilters}/>:<section className="panel crm-report-panel" aria-label="Call history">
     <div className="panel-head"><div><h2 className="crm-panel-title">{preview?'Recent calls':'Call history'}</h2><p className="crm-caption">Customer calls for the selected period. Times shown in IST.</p></div>
       {preview?<button className="btn btn-mini" onClick={()=>setView('calls')}>View all calls</button>:<span className="ad-pill blue">{count.toLocaleString('en-IN')} calls</span>}</div>
-    <div className="ad-scroll"><table className="ad-tbl crm-table"><thead><tr><th>Date (IST)</th>{admin&&<th>TSE</th>}<th>Lead</th><th>Phone</th><th>Queue / outcome</th><th>Status</th><th>Hangup reason</th><th className="num">Seconds</th><th className="num">Cost</th><th>Recording</th></tr></thead><tbody>
-      {(preview?report?.calls.slice(0,6):report?.calls)?.map(call=><tr key={call.id}><td className="crm-date">{date(call.created_at)}</td>{admin&&<td>{call.tse_name || 'TSE'}</td>}<td className="name">{call.lead_name || 'Requested lead'}</td><td className="mono crm-phone">{call.phone}</td><td>{{auto:'Auto Calling',requested:'Request Leads',manual:'Manual Dial',bucket:'Bucket Assigned Leads',direct:'Direct Sheet',callback:'Callback'}[call.queue || 'requested']}{call.queue==='auto'&&<div className="crm-caption">{call.outcome?.replaceAll('_',' ') || (call.ended_at?'Outcome pending':'In progress')}</div>}</td><td><Status value={call.status}/></td><td className="crm-cause">{call.hangup_cause?.replaceAll('_',' ').toLowerCase() || '\u2014'}</td><td className="num">{call.bill_seconds ?? '\u2014'}</td><td className="num">{money(call.cost_usd)}</td><td>{call.recording_id?<a className="btn btn-mini crm-recording" href={API+'/api/crm-recordings/'+call.id} onClick={event=>{event.preventDefault();setRecording(call.id);}} aria-label={'Play recording for '+(call.lead_name || call.phone)}><Play/>Play</a>:<span className="muted">{call.ended_at?'Unavailable':'Pending'}</span>}</td></tr>)}
-      {!report?.calls.length&&<tr><td colSpan={admin?10:9}><div className="crm-empty"><Phone/><strong>{loading?'Loading calls...':'No calls in this period'}</strong><span>{loading?'Getting your latest calling activity.':'Calls placed through CRM will appear here. Try a different date or TSE filter.'}</span></div></td></tr>}
-    </tbody></table></div>
+    {!!report?.calls.length&&<div className="ad-scroll"><table className="ad-tbl crm-table"><thead><tr><th>Date (IST)</th>{admin&&<th>TSE</th>}<th>Lead</th><th>Phone</th><th>Queue / outcome</th><th>Status</th><th>Hangup reason</th><th className="num">Seconds</th><th className="num">Cost</th><th>Recording</th></tr></thead><tbody>
+      {(preview?report?.calls.slice(0,6):report?.calls)?.map(call=><tr key={call.id}><td className="crm-date">{date(call.created_at)}</td>{admin&&<td><span className="crm-table-text" title={call.tse_name}>{call.tse_name || 'TSE'}</span></td>}<td className="name"><span className="crm-table-text" title={call.lead_name}>{call.lead_name || 'Requested lead'}</span></td><td className="mono crm-phone">{call.phone}</td><td>{{auto:'Auto Calling',requested:'Request Leads',manual:'Manual Dial',bucket:'Bucket Assigned Leads',direct:'Direct Sheet',callback:'Callback'}[call.queue || 'requested']}{call.queue==='auto'&&<div className="crm-caption">{call.outcome?.replaceAll('_',' ') || (call.ended_at?'Outcome pending':'In progress')}</div>}</td><td><Status value={call.status}/></td><td className="crm-cause"><span className="crm-table-text" title={call.hangup_cause||undefined}>{call.hangup_cause?.replaceAll('_',' ').toLowerCase() || '\u2014'}</span></td><td className="num">{call.bill_seconds ?? '\u2014'}</td><td className="num">{money(call.cost_usd)}</td><td>{call.recording_id?<a className="btn btn-mini crm-recording" href={API+'/api/crm-recordings/'+call.id} onClick={event=>{event.preventDefault();setRecording(call.id);}} aria-label={'Play recording for '+(call.lead_name || call.phone)}><Play/>Play</a>:<span className="muted">{call.ended_at?'Unavailable':'Pending'}</span>}</td></tr>)}
+    </tbody></table></div>}
+    {!report?.calls.length&&<div className="crm-empty"><Phone/><strong>{loading?'Loading calls...':'No calls in this period'}</strong><span>{loading?'Getting your latest calling activity.':'Calls placed through CRM will appear here. Try a different date or TSE filter.'}</span></div>}
     {!preview&&<div className="ad-tfoot"><span>Page {page+1} <span className="muted">/ up to 100 calls per page</span></span><div className="crm-actions"><button className="btn btn-mini" disabled={page===0 || loading} onClick={()=>setPage(page-1)}>Previous</button><button className="btn btn-mini" disabled={!report || report.calls.length<100 || loading} onClick={()=>setPage(page+1)}>Next</button></div></div>}
   </section>;
   const sessions=<section className="panel crm-report-panel" aria-label="Recent audio sessions">
     <div className="panel-head"><div><h2 className="crm-panel-title">Recent audio sessions</h2><p className="crm-caption">Latest 100 browser audio connections, independent of the call-history filters.</p></div><span className="ad-pill">Audio</span></div>
-    <div className="ad-scroll"><table className="ad-tbl crm-table"><thead><tr><th>Date (IST)</th><th>TSE</th><th>Status</th>{admin&&<th className="num">Audio cost</th>}</tr></thead><tbody>{(view==='overview'?report?.sessions.slice(0,5):report?.sessions)?.map(session=><tr key={session.id}><td className="crm-date">{date(session.created_at)}</td><td className="name">{session.tse_name || 'TSE'}</td><td><Status value={session.ended_at?'ended':session.status}/></td>{admin&&<td className="num">{money(session.cost_usd)}</td>}</tr>)}
-      {!report?.sessions.length&&<tr><td colSpan={admin?4:3}><div className="crm-empty"><Activity/><strong>{loading?'Loading audio sessions...':'No audio sessions yet'}</strong><span>Audio connects when a TSE starts a call.</span></div></td></tr>}
-    </tbody></table></div>{admin&&<p className="crm-caption crm-cost-note">Audio charges are separate from customer call charges. Pending costs update after provider processing.</p>}
+    {!!report?.sessions.length&&<div className="ad-scroll"><table className="ad-tbl crm-table"><thead><tr><th>Date (IST)</th><th>TSE</th><th>Status</th>{admin&&<th className="num">Audio cost</th>}</tr></thead><tbody>{(view==='overview'?report?.sessions.slice(0,5):report?.sessions)?.map(session=><tr key={session.id}><td className="crm-date">{date(session.created_at)}</td><td className="name"><span className="crm-table-text" title={session.tse_name}>{session.tse_name || 'TSE'}</span></td><td><Status value={session.ended_at?'ended':session.status}/></td>{admin&&<td className="num">{money(session.cost_usd)}</td>}</tr>)}</tbody></table></div>}
+    {!report?.sessions.length&&<div className="crm-empty"><Activity/><strong>{loading?'Loading audio sessions...':'No audio sessions yet'}</strong><span>Audio connects when a TSE starts a call.</span></div>}
+    {admin&&<p className="crm-caption crm-cost-note">Audio charges are separate from customer call charges. Pending costs update after provider processing.</p>}
   </section>;
-  return <div className="ad-shell crm-workspace" data-call-active={callActive} data-phone-screen={phoneScreen}>
+  return <div className="ad-shell crm-workspace" data-admin={admin} data-call-active={callActive} data-phone-screen={phoneScreen} data-compact-call={!admin&&(view==='dialer'||callActive||callVisible)}>
     <aside className="side"><div className="brand"><span className="brand-name">Hans</span><span className="brand-sub">{admin?'Admin':'Calling'}</span></div>
-      <nav aria-label="Calling workspace">{nav.map(item=><button key={item.id} className={'nav'+(view===item.id?' on':'')} onClick={()=>{setView(item.id);setPage(0);}} aria-current={view===item.id?'page':undefined}><item.icon/>{titles[item.id]}</button>)}</nav>
+      <nav aria-label="Calling workspace">{nav.map(item=><button key={item.id} className={'nav'+(view===item.id?' on':'')} onClick={()=>{if(!callActive){window.HansCalling?.hideIdle?.();setCallVisible(false);}setView(item.id);setPage(0);}} aria-current={view===item.id?'page':undefined}><item.icon/>{titles[item.id]}</button>)}</nav>
       <div className="ad-foot"><span className="ad-pill blue">CRM workspace</span><p>Reporting days use India Standard Time.</p></div>
     </aside>
     <main className="ad-main">
@@ -116,12 +125,12 @@ export default function CrmWorkspace({me,onLogout}:{me:Me;onLogout:()=>void}) {
         {recording&&<section className="panel crm-report-panel" aria-label="Call recording"><div className="panel-head"><h2 className="crm-panel-title">Call recording</h2><button className="btn btn-mini" onClick={()=>setRecording(null)}>Close player</button></div><audio key={recording} controls autoPlay preload="none" src={API+'/api/crm-recordings/'+recording} style={{width:'100%'}}>Your device does not support audio playback.</audio></section>}
         {error&&<div className="crm-error" role="alert"><strong>Could not refresh calling activity</strong><p>{error}</p><button className="btn btn-mini" onClick={()=>setRefresh(value=>value+1)}>Try again</button></div>}
         {!admin&&<div id="hans-call-surface" tabIndex={-1}/>}
-        {view==='dialer'&&!admin&&!callActive&&<PhoneDialer value={manualPhone} onChange={setManualPhone} onDial={dial} ready={widgetReady}/>}
+        {view==='dialer'&&!admin&&!callActive&&!callVisible&&<PhoneDialer value={manualPhone} onChange={setManualPhone} onDial={dial} ready={widgetReady}/>}
         {(view==='overview' || (admin&&view==='calls'))&&<div className="ad-kpis crm-kpis">
           <div className="ad-kpi hero"><span className="l">Connection rate</span><strong className="v">{report?(count?Math.round(connected/count*100):0)+'%':'\u2014'}</strong><span className="d">{connected.toLocaleString('en-IN')} connected of {count.toLocaleString('en-IN')} calls</span></div>
-          <div className="ad-kpi"><span className="l">Total calls</span><strong className="v">{report?count.toLocaleString('en-IN'):'\u2014'}</strong><span className="d">Selected period</span></div>
-          <div className="ad-kpi"><span className="l">{admin?'Billed duration':'Call duration'}</span><strong className="v">{report?Math.floor(Number(report.totals.bill_seconds)/60).toLocaleString('en-IN'):'\u2014'}<small>min</small></strong><span className="d">Customer call duration</span></div>
-          {admin&&<div className="ad-kpi"><span className="l">Customer call cost</span><strong className="v">{report?money(report.totals.cost_usd):'\u2014'}</strong><span className="d">Excludes browser audio</span></div>}
+          <div className="ad-kpi"><span className="l">Total calls</span><MetricValue value={count} full={report?count.toLocaleString('en-IN'):'\u2014'}/><span className="d">Selected period</span></div>
+          <div className="ad-kpi"><span className="l">{admin?'Billed duration':'Call duration'}</span><MetricValue value={Math.floor(Number(report?.totals.bill_seconds||0)/60)} full={report?Math.floor(Number(report.totals.bill_seconds)/60).toLocaleString('en-IN'):'\u2014'} unit="min"/><span className="d">Customer call duration</span></div>
+          {admin&&<div className="ad-kpi"><span className="l">Customer call cost</span><MetricValue value={Number(report?.totals.cost_usd||0)*(report?.usdToInr||80)} full={report?money(report.totals.cost_usd):'\u2014'} prefix="₹"/><span className="d">Excludes browser audio</span></div>}
         </div>}
         {view==='overview'&&<>{callTable(true)}{sessions}</>}
         {view==='calls'&&callTable()}

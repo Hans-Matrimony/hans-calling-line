@@ -90,11 +90,16 @@ npm run lint --prefix client
 npm run build --prefix client
 node client/tests/crm-widget-test.cjs
 node client/tests/ivr-workspace-test.cjs
+node client/tests/ivr-dialer-test.cjs
+node client/tests/ivr-history-test.cjs
+node client/tests/ivr-layout-test.cjs
 ```
 
 `MYSQLD_PATH` selects a local MySQL binary. The integration test initializes a disposable loopback-only database and mocks Plivo and WhatsApp. It verifies missed versus answered calls, consent, concurrent workers, cooldown, uncertain sends, late events, role ownership, admin assignment, provider recovery, callback dialling and signed delivery events. No automated test places a real call or sends a real message.
 
 Browser tests require Playwright in the local test environment; `PLAYWRIGHT_CHANNEL=chrome` selects installed Chrome. The IVR UI test checks both phone and desktop layouts, callback actions, consent, assignment, completion and inline recording playback with mocked APIs. The worker also rotates blocked tasks so calls beyond the first 100 queued items continue to be processed.
+
+The layout suite checks 13 viewport sizes across admin/executive screens, long/empty/error data, SQL/ISO/invalid timestamps and login errors. Admin navigation stays available in landscape report views; wide tables scroll inside their panels. Long table values have bounded rows and full titles, exact totals remain available beside compact large-number summaries, and provider error details expand without widening the page. Empty states render outside wide tables. A current call/result owns the dialer surface until Close or navigation; disabled idle controls also notify the workspace when hidden, preventing a blank screen. Compact phone-call/keyboard mode retains its existing minimal chrome.
 
 Build Android with the existing project JDK: `gradlew.bat :app:testDebugUnitTest :app:assembleDebug`. New tests cover origin validation and microphone denial for untrusted, mixed-resource and background requests.
 

@@ -228,7 +228,7 @@
     if(surface && document.activeElement instanceof HTMLElement)document.activeElement.blur();
     panel.hidden=false;panel.querySelector('[data-close]').hidden=true;panel.querySelector('[data-stop]').hidden=false;actionLabel('[data-stop]','Cancel');
     if(surface){stopClock();surface.hidden=false;panel.querySelector('[data-timer]').textContent='00:00';phase('audio');requestAnimationFrame(()=>surface.scrollIntoView({block:'start',behavior:'auto'}));}
-    panel.querySelector('[data-name]').textContent=lead.name || 'Requested lead';panel.querySelector('[data-phone]').textContent=lead.phone || '';
+    panel.querySelector('[data-name]').textContent=lead.name || 'Requested lead';panel.querySelector('[data-name]').title=lead.name || 'Requested lead';panel.querySelector('[data-phone]').textContent=lead.phone || '';
     try {
       let reuseAudio=Boolean(client && audioUp && sessionId);
       if(reuseAudio){
@@ -264,7 +264,8 @@
     }catch(error){settingUp=false;if(current===generation)await stop(error.name==='NotAllowedError'?(surface?'Microphone blocked. Allow microphone access for IVR and try again.':'Microphone blocked. Allow it for CRM and try again.'):error.message,error.code==='AUTO_LEAD_SKIPPED'?'skipped':'error');else if(!sessionId)busy=false;}
   }
   panel.querySelector('[data-stop]').onclick=()=>stop('Call ended by you.',settingUp?'cancelled':'ended');
-  panel.querySelector('[data-close]').onclick=()=>{if(!busy){panel.hidden=true;if(surface)surface.hidden=true;}};
+  const hideIdle=()=>{if(!busy){panel.hidden=true;if(surface){surface.hidden=true;window.dispatchEvent(new Event('hans:calling-closed'));}}};
+  panel.querySelector('[data-close]').onclick=hideIdle;
   panel.querySelector('[data-mute]').onclick=()=>{if(!client || !audioUp)return;muted=!muted;if(muted)client.mute();else client.unmute();actionLabel('[data-mute]',muted?'Unmute':'Mute');panel.querySelector('[data-mute]').setAttribute('aria-pressed',String(muted));};
   const phone=value=>{let digits=String(value || '').replace(/\D/g,'');if(digits.length===10)digits='91'+digits;return digits.replace(/^00/,'');};
   function attach() {
@@ -289,7 +290,7 @@
   }
   async function refresh(){
     if(refreshing || stopped)return;refreshing=true;
-    try{const data=await api('leads');leads=data.leads || [];attach();if(data.enabled===false && !busy){panel.hidden=true;if(surface)surface.hidden=true;}if(notice)notice.textContent='';}
+    try{const data=await api('leads');leads=data.leads || [];attach();if(data.enabled===false && !busy)hideIdle();if(notice)notice.textContent='';}
     catch(error){if(notice)notice.textContent=error.message;}
     finally{refreshing=false;}
   }
@@ -307,5 +308,5 @@
     if(surface)window.removeEventListener('message',acceptAudioPort);
     if(sessionId)api('stop',{sessionId,owner},true).catch(()=>{});
   });
-  window.HansCalling={call,refresh,unlockAudio,acceptsNativeAudio:Boolean(surface),hideIdle:()=>{if(!busy){panel.hidden=true;if(surface)surface.hidden=true;}},isBusy:()=>busy,stop:()=>stop('Calling stopped.','user')};
+  window.HansCalling={call,refresh,unlockAudio,acceptsNativeAudio:Boolean(surface),hideIdle,isBusy:()=>busy,stop:()=>stop('Calling stopped.','user')};
 })();

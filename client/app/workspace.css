@@ -370,6 +370,23 @@
 .crm-workspace .topbar.crm-phone-header { min-height: 44px; padding-block: 0; }
 #hans-call-surface { width: 100%; min-width: 0; scroll-margin-top: 12px; }
 #hans-call-surface:empty { display: none; }
+.crm-workspace :is(.topbar > div,.panel-head > div,.crm-actions,.crm-error > *, .crm-filters label) { min-width: 0; }
+.crm-workspace :is(.crm-caption,.crm-error,.crm-empty,.crm-footer,.panel-head,.ivr-calls td) { overflow-wrap: anywhere; }
+.crm-workspace .crm-account { flex-shrink: 0; }
+.crm-workspace .crm-filters label { flex: 1 1 140px; max-width: 240px; }
+.crm-workspace .crm-filters :is(input,select), .crm-workspace .crm-actions select { min-width: 0; width: 100%; max-width: 100%; }
+.crm-workspace .crm-actions { flex-wrap: wrap; max-width: 100%; }
+.crm-workspace .crm-actions .btn { max-width: 100%; white-space: normal; overflow-wrap: anywhere; }
+.crm-workspace .ad-scroll { margin-inline: 0; padding-inline: 0; max-width: 100%; overscroll-behavior-x: contain; }
+.crm-workspace .ad-kpi .v { min-width: 0; max-width: 100%; white-space: normal; overflow-wrap: anywhere; }
+.crm-metric-exact { font: 400 11px/1.5 var(--font-mono); color: var(--muted); overflow-wrap: anywhere; }
+.crm-table-text { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; min-width: 110px; max-width: 200px; max-height: 3em; line-height: 1.5; overflow: hidden; overflow-wrap: anywhere; white-space: normal; }
+.crm-diagnostic { margin-top: 6px; font: 400 12px/1.5 var(--font-ui); color: var(--muted); }
+.crm-diagnostic summary { cursor: pointer; color: var(--blue-ink); }
+.crm-diagnostic p, .crm-error p { max-height: 120px; overflow-y: auto; overflow-wrap: anywhere; }
+.crm-workspace .ad-tfoot, .ph-pagination { flex-wrap: wrap; }
+.login, .login label, .login .field { min-width: 0; max-width: 100%; }
+.login .err { overflow-wrap: anywhere; }
 .pd-sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0,0,0,0); white-space: nowrap; border: 0; }
 .phone-dialer { width: 100%; max-width: 380px; margin: 0 auto; padding: 4px 8px 8px; }
 .phone-dialer form { display: flex; flex-direction: column; gap: 8px; }
@@ -410,14 +427,14 @@
 .hc-person > div { min-width: 0; width: 100%; }
 .hc-avatar { display: grid; place-items: center; width: 80px; height: 80px; border-radius: 50%; background: #e8f2ee; color: #138759; }
 .hc-avatar svg { width: 32px; height: 32px; }
-.hc-person h2 { font: 500 15px var(--font-ui); color: var(--muted); overflow-wrap: anywhere; }
+.hc-person h2 { font: 500 15px var(--font-ui); color: var(--muted); overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 .hc-person p { margin-top: 7px; font: 400 clamp(24px,6.5vw,32px)/1.3 var(--font-ui); letter-spacing: .015em; overflow-wrap: anywhere; }
 .hc-progress { padding: 8px 0 16px; text-align: center; min-height: 58px; }
 .hc-progress strong { display: block; font: 400 28px/1.2 var(--font-ui); font-variant-numeric: tabular-nums; }
-.hc-progress p { margin-top: 6px; font-size: 13px; line-height: 1.5; color: var(--muted); overflow-wrap: anywhere; }
+.hc-progress p { margin-top: 6px; font-size: 13px; line-height: 1.5; color: var(--muted); overflow-wrap: anywhere; max-height: 96px; overflow-y: auto; }
 .hc-panel:is([data-phase=audio],[data-phase=calling],[data-phase=ringing]) [data-timer] { display: none; }
 .hc-panel[data-phase=connected] .hc-progress p { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0,0,0,0); }
-.hc-actions { display: flex; align-items: center; justify-content: center; gap: 28px; margin-top: 20px; padding-bottom: 26px; }
+.hc-actions { display: flex; align-items: center; justify-content: center; flex-wrap: wrap; gap: 24px clamp(16px,5vw,28px); margin-top: 20px; padding-bottom: 26px; }
 .hc-actions button { position: relative; display: grid; place-items: center; flex: none; width: 56px; height: 56px; min-height: 44px; padding: 0; border: 0; border-radius: 50%; background: var(--panel-2); color: var(--ink); font: 500 12px var(--font-ui); }
 .hc-actions button svg { width: 23px; height: 23px; }
 .hc-actions [data-label] { position: absolute; top: calc(100% + 8px); left: 50%; transform: translateX(-50%); color: var(--ink-2); white-space: nowrap; }
@@ -426,7 +443,7 @@
 .hc-actions [data-close] { width: auto; min-width: 120px; height: 44px; border-radius: 24px; padding: 0 20px; }
 .hc-actions :is([data-mute],[data-speaker])[aria-pressed=true] { background: #d9e9e0; color: #0d7148; }
 .hc-audio-route { text-align: center; color: var(--muted); font: 500 12px/1.5 var(--font-ui); margin-top: 10px; }
-.hc-audio-error { text-align: center; color: var(--coral-ink,#b43c3c); font: 400 12px/1.5 var(--font-ui); margin-top: 8px; }
+.hc-audio-error { text-align: center; color: var(--coral-ink,#b43c3c); font: 400 12px/1.5 var(--font-ui); margin-top: 8px; max-height: 72px; overflow-y: auto; overflow-wrap: anywhere; }
 .hc-panel[data-phase=connected] .hc-phase { background: var(--green-dim); color: var(--green-ink); }
 .hc-panel[data-phase=ringing] .hc-phase { background: var(--amber-dim); color: var(--amber-ink); }
 .hc-panel[data-phase=error] .hc-phase { background: var(--coral-dim); color: var(--coral-ink); }
@@ -446,10 +463,10 @@
 .ph-avatar { display: grid; place-items: center; flex: 0 0 44px; width: 44px; height: 44px; border-radius: 50%; background: #e8f2ee; color: #27735c; font: 600 14px var(--font-ui); }
 .ph-avatar svg { width: 21px; height: 21px; }
 .ph-summary { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 5px; text-align: left; background: transparent; border: 0; padding: 6px 0; color: var(--ink); cursor: pointer; }
-.ph-summary strong { font: 600 16px/1.3 var(--font-ui); overflow-wrap: anywhere; }
+.ph-summary strong { display: block; width: 100%; font: 600 16px/1.3 var(--font-ui); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ph-result { display: flex; align-items: center; gap: 6px; font: 400 12px/1.4 var(--font-ui); color: var(--muted); }
 .ph-result svg { width: 12px; height: 12px; color: #138759; transform: rotate(-40deg); }
-.ph-number { color: var(--muted); font: 400 12px var(--font-ui); }
+.ph-number { max-width: 100%; color: var(--muted); font: 400 12px var(--font-ui); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .ph-unanswered .ph-summary strong, .ph-unanswered .ph-result svg { color: #c54747; }
 .ph-right { display: flex; align-items: center; gap: 14px; flex: none; }
 .ph-right time { color: var(--muted); font: 400 11px var(--font-ui); white-space: nowrap; }
@@ -486,6 +503,8 @@
   .crm-workspace .side { padding: 6px 10px; gap: 0; }
   .crm-workspace .side .brand { display: none; }
   .crm-workspace .side nav { display: flex; flex-wrap: nowrap; gap: 4px; overflow-x: auto; scrollbar-width: none; }
+  .crm-workspace[data-admin=true] .side nav { display: grid; grid-template-columns: repeat(4,minmax(0,1fr)); width: 100%; overflow: visible; }
+  .crm-workspace[data-admin=true] .side .nav { min-width: 0; width: 100%; max-width: 100%; justify-content: center; white-space: normal; overflow-wrap: anywhere; }
   .crm-workspace .side nav::-webkit-scrollbar { display: none; }
   .crm-workspace .side .nav { flex: 0 0 auto; width: auto; min-height: 44px; padding: 10px 12px; flex-direction: row; white-space: nowrap; }
   .crm-workspace .topbar { min-height: 64px; padding: 10px 14px; flex-wrap: nowrap; gap: 8px; }
@@ -499,7 +518,7 @@
   .hc-panel { padding-inline: 12px; }
 }
 @media (max-height: 440px) and (max-width: 1000px) {
-  .crm-workspace .side, .crm-workspace .topbar { display: none; }
+  .crm-workspace[data-compact-call=true] .side, .crm-workspace[data-compact-call=true] .topbar { display: none; }
   .crm-workspace .crm-screen { padding: 8px 10px; }
   .phone-dialer { padding-block: 0; }
   .phone-dialer input { height: 42px; }
@@ -524,10 +543,23 @@
   .hc-actions [data-label] { top: calc(100% + 4px); font-size: 11px; }
 }
 @media (max-height: 440px) and (min-width: 560px) and (max-width: 1000px) {
+  .hc-panel { display: grid; max-width: 740px; grid-template-columns: minmax(0,1fr) minmax(220px,1fr); grid-template-areas: 'heading progress' 'person actions' 'person route' 'error error'; gap: 4px 18px; align-items: center; }
+  .hc-panel .hc-heading { grid-area: heading; }
+  .hc-panel .hc-person { grid-area: person; }
+  .hc-panel .hc-progress { grid-area: progress; }
+  .hc-panel .hc-actions { grid-area: actions; margin: 0; }
+  .hc-panel .hc-audio-route { grid-area: route; margin-top: 0; }
+  .hc-panel .hc-audio-error { grid-area: error; }
   .phone-dialer { max-width: 660px; }
   .phone-dialer:not([data-editing=true]) form { display: grid; grid-template-columns: minmax(0,1fr) minmax(230px,1fr); grid-template-areas: 'number keys' 'call keys' 'hint keys'; gap: 0 20px; align-items: center; }
   .pd-readout { grid-area: number; }
   .pd-keypad { grid-area: keys; }
   .pd-call-row { grid-area: call; }
   .pd-hint { grid-area: hint; }
+}
+@media (max-width: 560px) {
+  .crm-workspace[data-admin=true] .side nav { grid-template-columns: repeat(2,minmax(0,1fr)); }
+  .crm-workspace .ad-kpi .v { font-size: clamp(20px,5.5vw,27px); }
+  .crm-workspace .ad-kpi.hero .v { font-size: clamp(26px,8vw,38px); }
+  .ivr-calls .crm-table-text { min-width: 0; max-width: 100%; }
 }
